@@ -249,6 +249,7 @@ void draw(uint32_t now) {
 }
 
 void setup() {
+  Serial.setRxBufferSize(512);
   Serial.begin(115200);
   WiFi.persistent(false);
   WiFi.mode(WIFI_OFF);

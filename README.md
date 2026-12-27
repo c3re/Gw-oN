@@ -29,6 +29,9 @@ Ohne eingerichtetes WLAN läuft das Spiel offline.
 **Einrichten:** im Setup-Modus Blau drücken, mit dem WLAN `GwoN-Setup` verbinden (Kennwort aus `include/secrets.h`),
 `http://192.168.4.1/` öffnen, WLAN und bei Bedarf den MQTT-Broker eintragen. Nach 10 Minuten startet das Gerät neu ins Spiel.
 
+Alternativ per USB, ohne Setup-Modus (die Felder heißen wie in `/api/config`):
+`echo '{"ssid":"…","wifiPass":"…"}' | uvx --with pyserial python tools/configure.py /dev/cu.usbserial-XXXX`
+
 **Weboberfläche:** `http://gwon.local/` zeigt Spielstand, Highscore, Statistik und die letzten 20 Spiele. Lesen darf jeder im
 Netz. Einstellungen, Löschen und Firmware-Update brauchen die Anmeldung `admin` mit dem Kennwort aus `include/secrets.h`.
 Die Verbindung ist unverschlüsselt (HTTP, MQTT ohne TLS), also nur im eigenen Netz betreiben.

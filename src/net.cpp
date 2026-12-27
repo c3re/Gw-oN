@@ -9,10 +9,11 @@
 #include <ESPAsyncWebServer.h>
 #include <LittleFS.h>
 #include <Updater.h>
-#include <espMqttClientAsync.h>
+#include <WebAuthentication.h>
 #include <time.h>
 
 #include "config.h"
+#include "mqtt_client.h"
 #include "page.h"
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -35,7 +36,7 @@ struct Settings {
 } settings;
 
 AsyncWebServer server(80);
-espMqttClientAsync mqtt;
+GwonMqtt mqtt;
 DNSServer dns;
 bool apMode = false, online = false;
 String topicAvailability;
@@ -45,6 +46,7 @@ Settings pending;
 bool saveSettingsRequested = false, resetStatsRequested = false, resetHighRequested = false;
 bool restartRequested = false, mqttHello = false;
 uint32_t restartAt = 0, lastMqttTry = 0;
+uint32_t loopMax = 0, loopMaxPrevious = 0;  // längste Lücke zwischen zwei Durchläufen, je 10 s
 
 AsyncWebServerRequest* uploadOwner = nullptr;
 bool uploadOk = false;
@@ -141,16 +143,80 @@ void publishStats() {
 }
 
 // ------------------------------------------------------------ Web
-// Im Einrichtungs-WLAN schützt bereits dessen Kennwort (gleich dem Admin-Kennwort).
-// Der eigene Header verhindert, dass fremde Webseiten die Anmeldung im Browser missbrauchen.
-bool allowed(AsyncWebServerRequest* r) {
-  return r->hasHeader("X-Gwon") && (apMode || r->authenticate("admin", AP_PASSWORD));
+// Digest-Anmeldung mit selbst vergebenen, befristeten Nonces und steigendem Zähler (nc):
+// Die Prüfung der Bibliothek allein würde eine mitgeschnittene Anmeldung erneut annehmen.
+constexpr char kRealm[] = "Gw/oN";
+constexpr uint32_t kNonceLifeMs = 3600000;
+struct Nonce { String value; uint32_t issued, lastNc; } nonces[4];
+uint8_t nextNonce = 0;
+
+// Feld aus dem Authorization-Header. Doppelte Felder sind ungültig, damit beide Prüfungen dasselbe lesen.
+bool authField(const String& header, const char* name, String& out) {
+  bool found = false;
+  for (int from = 0; from >= 0 && from < int(header.length());) {
+    const int comma = header.indexOf(',', from);
+    String part = header.substring(from, comma < 0 ? header.length() : comma);
+    from = comma < 0 ? -1 : comma + 1;
+    part.trim();
+    const int eq = part.indexOf('=');
+    if (eq < 0 || part.substring(0, eq) != name) continue;
+    if (found) return false;
+    found = true;
+    out = part.substring(eq + 1);
+    out.replace("\"", "");
+  }
+  return found;
 }
 
+bool digestMatches(AsyncWebServerRequest* r, const char* nonce) {
+  return checkDigestAuthentication(r->authChallenge().c_str(), r->methodToString(), "admin", AP_PASSWORD, kRealm, false,
+                                   nonce, nullptr, r->url().c_str());
+}
+
+// Verbraucht den Zähler, darf also je Anfrage nur einmal aufgerufen werden.
+bool login(AsyncWebServerRequest* r) {
+  String value, nc;
+  if (!authField(r->authChallenge(), "nonce", value) || !authField(r->authChallenge(), "nc", nc)) return false;
+  const uint32_t count = strtoul(nc.c_str(), nullptr, 16);
+  for (Nonce& n : nonces) {
+    if (n.value.isEmpty() || n.value != value) continue;
+    if (millis() - n.issued > kNonceLifeMs || count <= n.lastNc || !digestMatches(r, value.c_str())) return false;
+    n.lastNc = count;
+    return true;
+  }
+  return false;
+}
+
+// Schutz vor DNS-Rebinding: nur die eigenen Adressen gelten als Ziel.
+bool knownHost(AsyncWebServerRequest* r) {
+  String host = r->host();
+  const int colon = host.indexOf(':');
+  if (colon >= 0) host.remove(colon);
+  host.toLowerCase();
+  if (apMode) return host == WiFi.softAPIP().toString();
+  return host == WiFi.localIP().toString() || host == cfg::kHostname || host == String(cfg::kHostname) + ".local";
+}
+
+// Der eigene Header verhindert, dass fremde Webseiten die Anmeldung im Browser missbrauchen.
+// Im Einrichtungs-WLAN schützt bereits dessen Kennwort (gleich dem Admin-Kennwort).
+bool sameSite(AsyncWebServerRequest* r) { return r->hasHeader("X-Gwon") && knownHost(r); }
+bool allowed(AsyncWebServerRequest* r) { return sameSite(r) && (apMode || login(r)); }
+
 bool deny(AsyncWebServerRequest* r) {
-  if (allowed(r)) return false;
-  if (r->hasHeader("X-Gwon")) r->requestAuthentication(AsyncAuthType::AUTH_DIGEST, "Gw/oN");
-  else r->send(403, "text/plain", "Header X-Gwon fehlt");
+  if (!sameSite(r)) {
+    r->send(403, "text/plain", "Nicht erlaubt");
+    return true;
+  }
+  if (apMode || login(r)) return false;
+  Nonce& n = nonces[nextNonce++ % 4];
+  char hex[33];
+  snprintf(hex, sizeof hex, "%08x%08x%08x%08x", unsigned(ESP.random()), unsigned(ESP.random()), unsigned(ESP.random()), unsigned(ESP.random()));
+  n = {hex, millis(), 0};
+  // stale: Kennwort war richtig, nur die Nonce nicht mehr gültig. Der Browser wiederholt dann ohne Nachfrage.
+  const bool stale = !r->authChallenge().isEmpty() && digestMatches(r, nullptr);
+  AsyncWebServerResponse* res = r->beginResponse(401, "text/plain", "Anmeldung erforderlich");
+  res->addHeader("WWW-Authenticate", String("Digest realm=\"") + kRealm + "\", qop=\"auth\", algorithm=MD5, nonce=\"" + hex + "\"" + (stale ? ", stale=true" : ""));
+  r->send(res);
   return true;
 }
 
@@ -173,6 +239,7 @@ void onStatus(AsyncWebServerRequest* r) {
   sys["mqtt"] = settings.mqttHost.isEmpty() ? "off" : mqtt.connected() ? "connected" : "disconnected";
   sys["free_heap"] = ESP.getFreeHeap();
   sys["uptime"] = millis() / 1000;
+  sys["max_loop_ms"] = max(loopMax, loopMaxPrevious);
   sys["build"] = __DATE__ " " __TIME__;
   sendJson(r, d);
 }
@@ -239,8 +306,10 @@ void onUpload(AsyncWebServerRequest* r, const String&, size_t index, uint8_t* da
 }
 
 void onUploadDone(AsyncWebServerRequest* r) {
-  if (deny(r)) return;
-  if (uploadOwner != r) return r->send(409, "text/plain", "Es läuft bereits ein Update");
+  if (uploadOwner != r) {  // sonst hat onUpload die Anmeldung schon geprüft
+    if (!deny(r)) r->send(409, "text/plain", "Keine Datei oder es läuft bereits ein Update");
+    return;
+  }
   if (uploadOk) { restartRequested = true; r->send(200, "text/plain", "Aufgespielt, Neustart"); }
   else r->send(400, "text/plain", "Update fehlgeschlagen: " + Update.getErrorString());
 }
@@ -263,6 +332,35 @@ void startServer() {
     if (apMode) r->redirect("http://192.168.4.1/"); else r->send(404, "text/plain", "Nicht gefunden");
   });
   server.begin();
+}
+
+// ------------------------------------------------------------ USB
+// Zeile "config {json}": nur genannte Felder ändern sich. Kennwörter werden nie ausgegeben.
+void runSerial() {
+  static String line;
+  while (Serial.available()) {
+    const char c = Serial.read();
+    if (c != '\n') {
+      if (line.length() < 500) line += c;
+      continue;
+    }
+    if (line.startsWith("config ")) {
+      JsonDocument d;
+      if (deserializeJson(d, line.c_str() + 7)) {
+        Serial.println(F("config: ungueltig"));
+      } else {
+        pending = settings;
+        auto take = [&d](const char* key, String& to) { if (d[key].is<const char*>()) to = d[key].as<const char*>(); };
+        take("ssid", pending.ssid); take("wifiPass", pending.wifiPass);
+        take("mqttHost", pending.mqttHost); take("mqttTopic", pending.mqttTopic);
+        take("mqttUser", pending.mqttUser); take("mqttPass", pending.mqttPass);
+        pending.mqttPort = d["mqttPort"] | pending.mqttPort;
+        saveSettingsRequested = true;
+        Serial.println(F("config: gespeichert, Neustart"));
+      }
+    }
+    line = "";
+  }
 }
 
 // ------------------------------------------------------------ Laufend
@@ -349,6 +447,11 @@ void runSetupAp() {
 }
 
 void loop() {
+  static uint32_t last = millis(), window = millis();
+  loopMax = max(loopMax, uint32_t(millis() - last));
+  last = millis();
+  if (last - window >= 10000) { window = last; loopMaxPrevious = loopMax; loopMax = 0; }
+  runSerial();
   runRequests();
   if (settings.ssid.isEmpty()) return;
   const bool now = WiFi.status() == WL_CONNECTED;
