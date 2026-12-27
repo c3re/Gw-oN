@@ -1,17 +1,12 @@
 #include <Arduino.h>
 #include <EEPROM.h>
-#include <ESP8266HTTPUpdateServer.h>
-#include <ESP8266WebServer.h>
 #include <ESP8266WiFi.h>
 #include <NeoPixelBus.h>
 
 #include "config.h"
 #include "game.h"
 #include "layout.h"
-#if __has_include("secrets.h")
-#include "secrets.h"
-static_assert(sizeof(AP_PASSWORD) >= 13, "AP_PASSWORD braucht mindestens 12 Zeichen");
-#endif
+#include "net.h"
 
 // ---------------------------------------------------------------- LEDs
 struct Rgb { uint8_t r, g, b; };
@@ -151,30 +146,12 @@ uint8_t waitPress(Poll poll) {
 uint8_t lowestBit(uint8_t m) { uint8_t i = 0; while (!(m >> i & 1)) ++i; return i; }
 
 // ---------------------------------------------------------------- Setup-Modus
-#ifdef AP_PASSWORD
-[[noreturn]] void runWifiUpdate() {
+[[noreturn]] void runNetworkSetup() {
   clearFrame();
   drawRing(0, kColors[kBlue]);
   showFrame();
-  WiFi.persistent(false);
-  WiFi.forceSleepWake();
-  delay(1);
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(cfg::kApName, AP_PASSWORD);
-  static ESP8266WebServer server(80);
-  static ESP8266HTTPUpdateServer updater;
-  updater.setup(&server, "/update");
-  server.onNotFound([] { server.sendHeader("Location", "/update"); server.send(302); });
-  server.begin();
-  Serial.println(F("WLAN-Update: http://192.168.4.1/update"));
-  const uint32_t start = millis();
-  for (;;) {
-    server.handleClient();
-    if (millis() - start >= cfg::kApTimeoutMs) ESP.restart();
-    delay(1);
-  }
+  net::runSetupAp();
 }
-#endif
 
 void runSetup() {
   Serial.println(F("Setup-Modus"));
@@ -199,20 +176,16 @@ void runSetup() {
     saved.buttonMap[pin] = ringNo;
   }
   save();
-  // 3. Auswahl: grün = fertig, blau = WLAN-Update, rot = Highscore löschen
+  // 3. Auswahl: grün = fertig, blau = Netzwerk einrichten, rot = Highscore löschen
   clearFrame();
   drawNumber(layout::kHighStart, saved.high, kColors[kGreen]);
   drawButton(0, kColors[kGreen]); drawButton(3, kColors[kRed]);
-#ifdef AP_PASSWORD
   drawButton(1, kColors[kBlue]);
-#endif
   showFrame();
   for (;;) {
     const uint8_t b = lowestBit(waitPress(pollButtons));
     if (b == 0) return;
-#ifdef AP_PASSWORD
-    if (b == 1) runWifiUpdate();
-#endif
+    if (b == 1) runNetworkSetup();
     if (b == 3) { saved.high = 0; savedInitials = {{0, 0}, 0}; save(); return; }
   }
 }
@@ -286,12 +259,14 @@ void setup() {
   showFrame();
   load();
   delay(50);
-  Serial.printf("\nLED-Reaktionsspiel, Highscore %u, Initialen %s, Taster-Zuordnung %u%u%u%u\n", saved.high,
+  Serial.printf("\nGw/oN, Highscore %u, Initialen %s, Taster-Zuordnung %u%u%u%u\n", saved.high,
                 savedInitials.c[0] ? "vorhanden" : "fehlen",
                 saved.buttonMap[0], saved.buttonMap[1], saved.buttonMap[2], saved.buttonMap[3]);
+  net::begin();
   bool held = false;
   for (uint8_t pin : cfg::kButtonPins) held |= digitalRead(pin) == LOW;
   if (held) runSetup();
+  net::startStation();
   game.allTimeHigh = saved.high;
   game.initials[0] = savedInitials.c[0];
   game.initials[1] = savedInitials.c[1];
@@ -301,19 +276,42 @@ void setup() {
 
 void loop() {
   static uint32_t lastFrame = 0;
+  static uint32_t gameStart = 0;
   static Phase lastPhase = Phase::Idle;
   const uint8_t pressed = pollButtons();
   const uint32_t now = millis();
   if (pressed && game.phase == Phase::Idle) randomSeed(micros() ^ RANDOM_REG32);
+  net::loop();
+  if (net::updating()) {  // Spiel ruht, die runde Anzeige zeigt den Fortschritt
+    if (now - lastFrame >= 100) {
+      lastFrame = now;
+      clearFrame();
+      drawRing(layout::kRingLeds - net::updateLeds(), kColors[kBlue]);
+      showFrame();
+    }
+    return;
+  }
+  if (game.phase == Phase::Idle && net::takeHighscoreReset()) {
+    saved.high = game.allTimeHigh = game.sessionHigh = 0;
+    savedInitials = {{0, 0}, 0};
+    game.initials[0] = game.initials[1] = 0;
+    game.newRecord = false;
+    save();
+    net::publishState();
+  }
+  const uint8_t scoreBefore = game.score;
   game.update(now, pressed, rng);
+  if (game.score > scoreBefore) stats.hit(game.target, game.correctButton(), game.lastReaction);
 
   if (game.phase != lastPhase) {
+    if (game.phase == Phase::Ready) gameStart = now;
     if (game.phase == Phase::Round)
       Serial.printf("Runde %u, Zeit %u ms, richtig: Taster %u\n", game.round,
                     unsigned(Game::roundMs(game.round)), game.correctButton() + 1);
     if (game.phase == Phase::Over) {
       Serial.printf("Ende, Punkte %u, Highscore %u\n", game.score, game.allTimeHigh);
       if (game.newRecord) { saved.high = game.allTimeHigh; savedInitials = {{0, 0}, 0}; save(); }
+      net::gameEnded((now - gameStart) / 1000);
     }
     if (lastPhase == Phase::Initials && game.initials[0]) {
       savedInitials.c[0] = game.initials[0];
@@ -321,6 +319,7 @@ void loop() {
       save();
       Serial.printf("Initialen %c%c gespeichert\n", game.initials[0], game.initials[1]);
     }
+    if (game.phase != Phase::Hit) net::publishState();
   }
   if (game.phase != lastPhase || now - lastFrame >= 20) {
     lastPhase = game.phase;

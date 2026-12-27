@@ -10,7 +10,7 @@ constexpr uint8_t kButtonPins[4] = {14, 4, 5, 12};      // D5, D2, D1, D6 -> Tas
 // --- Helligkeit und Strom ---
 constexpr uint8_t kBrightness = 60;                     // 0..255
 constexpr uint32_t kMaxMilliamps = 850;                 // Gesamtlimit, wie zuvor in WLED eingestellt
-constexpr uint32_t kIdleMilliamps = 80 + 124;           // Controller + ca. 1 mA Ruhestrom je LED
+constexpr uint32_t kIdleMilliamps = 170 + 124;          // Controller + ca. 1 mA Ruhestrom je LED
 constexpr uint32_t kChannelMilliamps = 20;              // je Farbkanal bei Vollaussteuerung
 
 // --- Spielregeln ---
@@ -33,8 +33,9 @@ constexpr uint32_t kDebounceMs = 10;
 constexpr uint8_t kNextLetterButton = 3;                // ganz links: nächster Buchstabe
 constexpr uint8_t kConfirmButton = 2;                   // rechts daneben: bestätigen
 
-// --- WLAN-Update (nur im Setup-Modus aktiv) ---
-constexpr char kApName[] = "LED-Spiel-Setup";
+// --- Netzwerk ---
+constexpr char kHostname[] = "gwon";                    // http://gwon.local/
+constexpr char kApName[] = "GwoN-Setup";                // nur im Setup-Modus aktiv
 constexpr uint32_t kApTimeoutMs = 10UL * 60 * 1000;     // danach Neustart ins Spiel
 // Das Kennwort steht in include/secrets.h (nicht in Git, Vorlage: secrets.example.h).
 }  // namespace cfg

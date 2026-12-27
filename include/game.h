@@ -5,6 +5,7 @@
 #include "layout.h"
 
 enum Color : uint8_t { kRed, kBlue, kYellow, kGreen };
+enum class EndReason : uint8_t { Wrong, Timeout, Won };
 enum class Phase : uint8_t { Idle, Ready, Round, Hit, Over, Initials };
 
 class Game {
@@ -23,6 +24,8 @@ class Game {
   uint8_t slot = 0;          // Stelle, die gerade eingegeben wird
   bool newRecord = false;
   bool won = false;
+  EndReason endReason = EndReason::Wrong;
+  uint32_t lastReaction = 0;  // ms des letzten Treffers
   uint32_t phaseStart = 0;
 
   // 0 = kein Zeitlimit
@@ -59,10 +62,10 @@ class Game {
         break;
       case Phase::Round:
         if (ringLit(now) == 0) {
-          finish(now);
+          finish(now, EndReason::Timeout);
         } else if (pressed) {
           // Werden mehrere Taster zugleich gedrückt, zählt das als falsch.
-          if (pressed == 1 << correctButton()) hit(now); else finish(now);
+          if (pressed == 1 << correctButton()) hit(now); else finish(now, EndReason::Wrong);
         }
         break;
       case Phase::Hit:
@@ -120,12 +123,14 @@ class Game {
   }
 
   void hit(uint32_t now) {
+    lastReaction = now - phaseStart;
     ++score;
     if (score > sessionHigh) sessionHigh = score;
-    if (score >= cfg::kMaxScore) { won = true; finish(now); } else enter(Phase::Hit, now);
+    if (score >= cfg::kMaxScore) { won = true; finish(now, EndReason::Won); } else enter(Phase::Hit, now);
   }
 
-  void finish(uint32_t now) {
+  void finish(uint32_t now, EndReason reason) {
+    endReason = reason;
     if (score > allTimeHigh) {
       allTimeHigh = score;
       newRecord = true;

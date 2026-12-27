@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 #include "../include/game.h"
+#include "../include/stats.h"
 #define CHECK(c) do { if (!(c)) { printf("FEHLER %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
 static uint32_t rnd(uint32_t n) { return rand() % n; }
@@ -119,6 +120,29 @@ static void testInitials() {
   g.update(++now, 0, rnd); CHECK(g.phase == Phase::Idle && g.initials[0] == 0 && g.allTimeHigh == 4);
 }
 
+static void testStats() {
+  Game g; uint32_t now = 0; toRound(g, now);
+  g.update(g.phaseStart + 420, 1 << g.correctButton(), rnd); CHECK(g.lastReaction == 420);
+  now = g.phaseStart; toRound(g, now);
+  g.update(++now, 15, rnd); CHECK(g.endReason == EndReason::Wrong);
+  Game t; now = 0; play(t, now, 4); toRound(t, now);
+  t.update(now += 4000, 0, rnd); CHECK(t.endReason == EndReason::Timeout);
+  Game w; now = 0; play(w, now, 99); CHECK(w.endReason == EndReason::Won);
+
+  Stats s; s.reset();
+  CHECK(s.recentSize() == 0 && s.total().avg() == 0);
+  s.hit(kRed, 0, 400); s.hit(kBlue, 3, 600); s.hit(kBlue, 3, 60000);  // Pause zählt nicht als Reaktion
+  const GameRecord r = s.end(3, EndReason::Timeout, 30, 1000);
+  CHECK(r.avgReaction == 500 && r.score == 3 && r.endedAt == 1000);
+  CHECK(s.byColor[kBlue].avg() == 600 && s.byButton[0].avg() == 400 && s.total().count == 2);
+  CHECK(s.end(0, EndReason::Wrong, 5, 0).avgReaction == 0);           // neues Spiel beginnt bei null
+  CHECK(s.games == 2 && s.points == 3 && s.playSeconds == 35 && s.reasons[1] == 1 && s.reasons[0] == 1);
+  for (int i = 0; i < 25; ++i) s.end(i, EndReason::Wrong, 1, i);
+  CHECK(s.recentSize() == 20 && s.recentAt(0).score == 24 && s.recentAt(19).score == 5);
+  s.check = s.checksum(); CHECK(s.valid());
+  ++s.points; CHECK(!s.valid());
+}
+
 static void testClockWrap() {  // millis() läuft nach 49 Tagen über
   Game g; uint32_t now = 0; play(g, now, 4); toRound(g, now);
   g.phaseStart = 0xFFFFFF00u;
@@ -127,7 +151,7 @@ static void testClockWrap() {  // millis() läuft nach 49 Tagen über
 
 int main() {
   srand(1);
-  testLayout(); testRounds(); testTiming(); testEndings(); testInitials(); testClockWrap();
+  testLayout(); testRounds(); testTiming(); testEndings(); testInitials(); testStats(); testClockWrap();
   puts("Highscore 42 / Punkte 7, von vorn:");
   for (int r = 0; r < 5; ++r) {
     for (int v : {42, 7}) { for (int c = 0; c < 6; ++c) { if (c == 3) putchar(' '); putchar(layout::numberPixel(v, c, r) ? '#' : '.'); } printf("    "); }

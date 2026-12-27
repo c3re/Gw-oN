@@ -19,11 +19,30 @@ Reaktionsspiel mit 124 WS2812-LEDs und vier beleuchteten Tastern an einem Wemos 
 Beim Einschalten einen Taster gedrückt halten.
 1. Lauflicht durch die Kette, danach alles in Rot, Blau, Gelb, Grün. Taster loslassen.
 2. Viermal den jeweils weiß leuchtenden Taster drücken (lernt die Zuordnung an).
-3. Taster 1 grün = fertig, Taster 2 blau = WLAN-Update, Taster 4 rot = ewigen Highscore löschen.
+3. Taster 1 grün = fertig, Taster 2 blau = Netzwerk einrichten, Taster 4 rot = ewigen Highscore löschen.
 
-**WLAN-Update:** mit dem WLAN `LED-Spiel-Setup` verbinden (Kennwort in `include/secrets.h`), `http://192.168.4.1/update`
-öffnen und `.pio/build/d1_mini/firmware.bin` als Firmware hochladen. Nach 10 Minuten startet das Gerät neu ins Spiel.
-Ohne `include/secrets.h` (Vorlage: `secrets.example.h`) wird die Update-Funktion nicht eingebaut.
+Taster 1 sitzt ganz rechts, Taster 4 ganz links.
+
+## Netzwerk (optional)
+Ohne eingerichtetes WLAN läuft das Spiel offline.
+
+**Einrichten:** im Setup-Modus Blau drücken, mit dem WLAN `GwoN-Setup` verbinden (Kennwort aus `include/secrets.h`),
+`http://192.168.4.1/` öffnen, WLAN und bei Bedarf den MQTT-Broker eintragen. Nach 10 Minuten startet das Gerät neu ins Spiel.
+
+**Weboberfläche:** `http://gwon.local/` zeigt Spielstand, Highscore, Statistik und die letzten 20 Spiele. Lesen darf jeder im
+Netz. Einstellungen, Löschen und Firmware-Update brauchen die Anmeldung `admin` mit dem Kennwort aus `include/secrets.h`.
+Die Verbindung ist unverschlüsselt (HTTP, MQTT ohne TLS), also nur im eigenen Netz betreiben.
+
+**MQTT** (Topic-Anfang einstellbar, Standard `gwon`):
+
+| Topic | Retained | Inhalt |
+|---|---|---|
+| `gwon/availability` | ja | `online` / `offline` |
+| `gwon/state` | ja | `phase`, `round`, `score`, `session_high`, `highscore`, `initials` |
+| `gwon/game` | nein | nach jedem Spiel: `score`, `reason` (`wrong`, `timeout`, `won`), `avg_reaction_ms`, `duration_s`, `new_record`, `ended_at` |
+| `gwon/stats` | ja | Gesamtstatistik, `reaction_by_button` von links nach rechts |
+
+`GET /api/status` liefert dieselben Daten als JSON. Reaktionszeiten über 10 s zählen nicht in den Schnitt.
 
 ## LED-Kette
 | LED | Teil | Farbfolge | Verlauf |
@@ -36,9 +55,11 @@ Ohne `include/secrets.h` (Vorlage: `secrets.example.h`) wird die Update-Funktion
 Anpassen: Belegung in `include/layout.h`, Pins, Helligkeit, Stromlimit (850 mA) und Tempo in `include/config.h`.
 
 ## Bauen, testen, aufspielen
+Einmalig `include/secrets.example.h` nach `include/secrets.h` kopieren und ein eigenes Kennwort setzen.
 ```sh
 ./test/run.sh                              # Regeln und Belegung am Rechner testen
 uvx --python 3.12 platformio run -t upload # bauen und per USB aufspielen
+tools/flash.sh /dev/cu.usbserial-XXXX      # nur aufspielen und Startmeldung lesen
 ```
 
 ## Zurück zu WLED
