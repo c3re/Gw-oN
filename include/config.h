@@ -28,9 +28,10 @@ constexpr uint32_t kLastScoreMs = 5000;                 // letzter Punktestand i
 constexpr uint32_t kInitialsTimeoutMs = 60000;          // ohne Eingabe bleibt der Rekord vorerst ohne Initialen
 constexpr uint32_t kDebounceMs = 10;
 
-// --- Initialen-Eingabe (Taster nach Leuchtring gezählt, ab 0) ---
-constexpr uint8_t kNextLetterButton = 0;                // linker Taster: nächster Buchstabe
-constexpr uint8_t kConfirmButton = 1;                   // rechts daneben: bestätigen
+// --- Initialen-Eingabe (Leuchtring in der LED-Kette, ab 0) ---
+// Am Gerät läuft die Kette von rechts nach links: 0 = ganz rechts, 3 = ganz links.
+constexpr uint8_t kNextLetterButton = 3;                // ganz links: nächster Buchstabe
+constexpr uint8_t kConfirmButton = 2;                   // rechts daneben: bestätigen
 
 // --- WLAN-Update (nur im Setup-Modus aktiv) ---
 constexpr char kApName[] = "LED-Spiel-Setup";

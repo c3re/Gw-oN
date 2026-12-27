@@ -11,8 +11,8 @@ Reaktionsspiel mit 124 WS2812-LEDs und vier beleuchteten Tastern an einem Wemos 
 - Falscher Taster, mehrere Taster zugleich oder Zeit abgelaufen: Spielende. Bei 99 Punkten ist das Spiel gewonnen.
 - Punkte: gelb. Highscore: im Spiel rot (bester Wert seit dem Einschalten), in den Pausen grün (ewiger, bleibt ohne Strom erhalten).
 
-- Neuer ewiger Highscore: Initialen auf der linken Anzeige eingeben. Taster 1 (gelb) schaltet A bis Z weiter, Taster 2 (grün)
-  bestätigt die Stelle. Nach 60 s ohne Eingabe bleibt der Rekord ohne Initialen, beim nächsten Einschalten wird erneut gefragt.
+- Neuer ewiger Highscore: Initialen auf der linken Anzeige eingeben. Der linke Taster (gelb) schaltet A bis Z weiter, der rechts
+  daneben (grün) bestätigt die Stelle. Nach 60 s ohne Eingabe bleibt der Rekord ohne Initialen, beim nächsten Einschalten wird erneut gefragt.
 - In den Pausen: rechts der ewige Highscore, links dessen Initialen (grün). Nach einem Spiel steht links erst 5 s der Punktestand.
 
 ## Setup-Modus
@@ -30,7 +30,7 @@ Ohne `include/secrets.h` (Vorlage: `secrets.example.h`) wird die Update-Funktion
 |---|---|---|---|
 | 1–16 | runde Anzeige | RGB | Start 5 LEDs nach 12 Uhr, im Uhrzeigersinn |
 | 17–46 | Highscore | RGB | Start unten links, spaltenweise hoch/runter |
-| 47–94 | Taster 1–4, je 12 | GRB | nacheinander |
+| 47–94 | Taster 1–4, je 12 | GRB | von rechts (Taster 1) nach links (Taster 4) |
 | 95–124 | Punkte (links) | RGB | wie Highscore |
 
 Anpassen: Belegung in `include/layout.h`, Pins, Helligkeit, Stromlimit (850 mA) und Tempo in `include/config.h`.

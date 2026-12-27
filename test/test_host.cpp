@@ -98,7 +98,8 @@ static void testInitials() {
   auto lose = [&] { toRound(g, now); g.update(++now, 1 << ((g.correctButton() + 1) % 4), rnd); g.update(now += 2500, 0, rnd); };
   play(g, now, 3); lose();
   CHECK(g.phase == Phase::Initials && g.entry[0] == 'A' && g.slot == 0);
-  g.update(++now, 4, rnd); g.update(++now, next | ok, rnd);  // andere Taster zählen nicht
+  CHECK(next == 8 && ok == 4);  // ganz links und rechts daneben
+  g.update(++now, 1, rnd); g.update(++now, 2, rnd); g.update(++now, next | ok, rnd);  // andere Taster zählen nicht
   CHECK(g.entry[0] == 'A' && g.slot == 0);
   for (int i = 0; i < 10; ++i) g.update(++now, next, rnd);
   CHECK(g.entry[0] == 'K');
