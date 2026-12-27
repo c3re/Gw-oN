@@ -10,14 +10,15 @@ constexpr uint8_t kScoreStart = 94;                     // LED  95-124  RGB
 constexpr uint8_t kTotal = 124;
 constexpr uint8_t kCols = 6, kRows = 5;
 
-// Die Kette beginnt 5 LEDs im Uhrzeigersinn nach 12 Uhr und läuft gegen den Uhrzeigersinn.
+// Die Kette beginnt 5 LEDs im Uhrzeigersinn nach 12 Uhr und läuft im Uhrzeigersinn
+// (am Gerät beobachtet: mit umgekehrter Richtung lag "12 Uhr" auf der 11. LED).
 constexpr uint8_t kRingFirstPos = 5;
 
 constexpr bool isGrb(uint8_t i) { return i >= kButtonStart && i < kScoreStart; }
 
 // pos: 0 = 12 Uhr, dann im Uhrzeigersinn bis 15
 constexpr uint8_t ring(uint8_t pos) {
-  return kRingStart + (kRingFirstPos + kRingLeds - pos % kRingLeds) % kRingLeds;
+  return kRingStart + (pos % kRingLeds + kRingLeds - kRingFirstPos) % kRingLeds;
 }
 
 // Start unten links, dann spaltenweise hoch, runter, hoch ... (row 0 = oben)

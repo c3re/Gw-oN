@@ -7,7 +7,7 @@ Reaktionsspiel mit 124 WS2812-LEDs und vier beleuchteten Tastern an einem Wemos 
 ## Spielregeln
 - Ein beliebiger Taster startet. Danach immer den Taster drücken, dessen Farbe die runde Anzeige zeigt.
 - Rot, Blau, Gelb und Grün kommen pro Runde je einmal auf den Tastern vor. Die Zielfarbe darf sich wiederholen.
-- Runde 1–4 ohne Zeitlimit. Ab Runde 5 erlöschen die 16 LEDs nacheinander: erst in 4 s, dann je Runde 5 % schneller, mindestens 0,8 s.
+- Runde 1–4 ohne Zeitlimit. Ab Runde 5 erlöschen die 16 LEDs nacheinander ab 12 Uhr im Uhrzeigersinn: erst in 4 s, dann je Runde 5 % schneller, mindestens 0,8 s.
 - Falscher Taster, mehrere Taster zugleich oder Zeit abgelaufen: Spielende. Bei 99 Punkten ist das Spiel gewonnen.
 - Punkte: gelb. Highscore: im Spiel rot (bester Wert seit dem Einschalten), in den Pausen grün (ewiger, bleibt ohne Strom erhalten).
 
@@ -24,7 +24,7 @@ Ohne `include/secrets.h` (Vorlage: `secrets.example.h`) wird die Update-Funktion
 ## LED-Kette
 | LED | Teil | Farbfolge | Verlauf |
 |---|---|---|---|
-| 1–16 | runde Anzeige | RGB | Start 5 LEDs nach 12 Uhr, gegen den Uhrzeigersinn |
+| 1–16 | runde Anzeige | RGB | Start 5 LEDs nach 12 Uhr, im Uhrzeigersinn |
 | 17–46 | Highscore | RGB | Start unten links, spaltenweise hoch/runter |
 | 47–94 | Taster 1–4, je 12 | GRB | nacheinander |
 | 95–124 | Punkte (links) | RGB | wie Highscore |

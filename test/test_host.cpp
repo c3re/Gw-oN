@@ -22,9 +22,9 @@ static void testLayout() {
   for (int b = 0; b < 4; ++b) for (int l = 0; l < 12; ++l) all.insert(layout::button(b, l));
   CHECK(all.size() == 124 && *all.begin() == 0 && *all.rbegin() == 123);
   CHECK(layout::ring(5) == 0);    // Kettenanfang: 5 LEDs nach 12 Uhr
-  CHECK(layout::ring(4) == 1);    // dann gegen den Uhrzeigersinn
-  CHECK(layout::ring(0) == 5);
-  CHECK(layout::ring(6) == 15);
+  CHECK(layout::ring(6) == 1);    // dann im Uhrzeigersinn
+  CHECK(layout::ring(0) == 11);   // 12 Uhr: hier erlischt die erste LED
+  CHECK(layout::ring(4) == 15);
   const int want[5][6] = {{4,5,14,15,24,25},{3,6,13,16,23,26},{2,7,12,17,22,27},{1,8,11,18,21,28},{0,9,10,19,20,29}};
   for (int r = 0; r < 5; ++r) for (int c = 0; c < 6; ++c) {
     CHECK(layout::matrix(16, c, r) == 16 + want[r][c]);
