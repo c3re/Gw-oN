@@ -163,7 +163,11 @@ bool authField(const String& header, const char* name, String& out) {
     if (found) return false;
     found = true;
     out = part.substring(eq + 1);
-    out.replace("\"", "");
+    if (out.startsWith("\"")) {  // nur ein vollständiges Paar, wie es die Bibliothek entfernt
+      if (out.length() < 2 || !out.endsWith("\"")) return false;
+      out = out.substring(1, out.length() - 1);
+    }
+    if (out.indexOf('"') >= 0) return false;
   }
   return found;
 }
@@ -177,6 +181,8 @@ bool digestMatches(AsyncWebServerRequest* r, const char* nonce) {
 bool login(AsyncWebServerRequest* r) {
   String value, nc;
   if (!authField(r->authChallenge(), "nonce", value) || !authField(r->authChallenge(), "nc", nc)) return false;
+  if (nc.length() != 8) return false;  // genau 8 Hex-Ziffern, sonst läse die Bibliothek evtl. einen anderen Wert
+  for (const char c : nc) if (!isxdigit(static_cast<unsigned char>(c))) return false;
   const uint32_t count = strtoul(nc.c_str(), nullptr, 16);
   for (Nonce& n : nonces) {
     if (n.value.isEmpty() || n.value != value) continue;
