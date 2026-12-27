@@ -24,7 +24,13 @@ constexpr uint8_t kMaxScore = 99;
 constexpr uint32_t kReadyMs = 800;                      // Pause zwischen Start und Runde 1
 constexpr uint32_t kHitMs = 150;                        // kurze Dunkelphase nach einem Treffer
 constexpr uint32_t kOverMs = 2500;                      // Anzeige des Spielendes
+constexpr uint32_t kLastScoreMs = 5000;                 // letzter Punktestand in der Pause, danach Initialen
+constexpr uint32_t kInitialsTimeoutMs = 60000;          // ohne Eingabe bleibt der Rekord vorerst ohne Initialen
 constexpr uint32_t kDebounceMs = 10;
+
+// --- Initialen-Eingabe (Taster nach Leuchtring gezählt, ab 0) ---
+constexpr uint8_t kNextLetterButton = 0;                // linker Taster: nächster Buchstabe
+constexpr uint8_t kConfirmButton = 1;                   // rechts daneben: bestätigen
 
 // --- WLAN-Update (nur im Setup-Modus aktiv) ---
 constexpr char kApName[] = "LED-Spiel-Setup";

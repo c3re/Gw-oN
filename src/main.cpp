@@ -47,6 +47,12 @@ void drawNumber(uint8_t start, uint8_t value, Rgb c) {
       frame[layout::matrix(start, col, row)] = layout::numberPixel(value, col, row) ? c : kOff;
 }
 
+void drawLetter(uint8_t start, uint8_t slot, char letter, Rgb c) {
+  for (uint8_t col = 0; col < 3; ++col)
+    for (uint8_t row = 0; row < layout::kRows; ++row)
+      frame[layout::matrix(start, slot * 3 + col, row)] = layout::letterPixel(letter, col, row) ? c : kOff;
+}
+
 void drawButton(uint8_t b, Rgb c) {
   for (uint8_t i = 0; i < layout::kButtonLeds; ++i) frame[layout::button(b, i)] = c;
 }
@@ -66,6 +72,18 @@ struct Saved {
 constexpr uint32_t kMagic = 0x4C454431;
 Saved saved;
 
+// Eigener Datensatz, damit Highscore und Taster-Zuordnung älterer Versionen gültig bleiben.
+struct SavedInitials {
+  char c[2];
+  uint8_t check;
+};
+constexpr int kInitialsAddr = 16;
+static_assert(sizeof(Saved) <= kInitialsAddr, "Datensätze überlappen");
+SavedInitials savedInitials;
+
+uint8_t checksum(const SavedInitials& s) { return (0x5A ^ s.c[0]) * 31 + s.c[1]; }
+bool isLetter(char c) { return c >= 'A' && c <= 'Z'; }
+
 uint8_t checksum(const Saved& s) {
   uint8_t c = 0xA5 ^ s.high;
   for (uint8_t m : s.buttonMap) c = c * 31 + m;
@@ -76,16 +94,21 @@ void save() {
   saved.magic = kMagic;
   saved.check = checksum(saved);
   EEPROM.put(0, saved);
+  savedInitials.check = checksum(savedInitials);
+  EEPROM.put(kInitialsAddr, savedInitials);
   if (!EEPROM.commit()) Serial.println(F("Speichern fehlgeschlagen"));
 }
 
 void load() {
-  EEPROM.begin(sizeof(Saved));
+  EEPROM.begin(kInitialsAddr + sizeof(SavedInitials));
   EEPROM.get(0, saved);
   uint8_t seen = 0;
   for (uint8_t m : saved.buttonMap) if (m < 4) seen |= 1 << m;
   if (saved.magic != kMagic || saved.check != checksum(saved) || seen != 15 || saved.high > cfg::kMaxScore)
     saved = {kMagic, 0, {0, 1, 2, 3}, 0};
+  EEPROM.get(kInitialsAddr, savedInitials);
+  if (savedInitials.check != checksum(savedInitials) || !isLetter(savedInitials.c[0]) || !isLetter(savedInitials.c[1]))
+    savedInitials = {{0, 0}, 0};
 }
 
 // ---------------------------------------------------------------- Taster
@@ -188,7 +211,7 @@ void runSetup() {
 #ifdef AP_PASSWORD
     if (b == 1) runWifiUpdate();
 #endif
-    if (b == 3) { saved.high = 0; save(); return; }
+    if (b == 3) { saved.high = 0; savedInitials = {{0, 0}, 0}; save(); return; }
   }
 }
 
@@ -201,7 +224,17 @@ void draw(uint32_t now) {
   const uint32_t t = now - game.phaseStart;
   const bool blink = t / 200 % 2 == 0;
   clearFrame();
-  drawNumber(layout::kScoreStart, game.score, kColors[kYellow]);
+  const bool idleInitials = game.phase == Phase::Idle && game.allTimeHigh > 0 &&
+                            (game.round == 0 || game.newRecord || t >= cfg::kLastScoreMs);
+  if (game.phase == Phase::Initials) {
+    // Die aktive Stelle blinkt; nach jedem Druck ist der Buchstabe sofort zu sehen.
+    if (game.slot == 1) drawLetter(layout::kScoreStart, 0, game.entry[0], kColors[kYellow]);
+    if (t % 800 < 600) drawLetter(layout::kScoreStart, game.slot, game.entry[game.slot], kColors[kYellow]);
+  } else if (idleInitials) {
+    for (uint8_t i = 0; i < 2; ++i) drawLetter(layout::kScoreStart, i, game.initials[i], kColors[kGreen]);
+  } else {
+    drawNumber(layout::kScoreStart, game.score, kColors[kYellow]);
+  }
 
   const bool playing = game.phase == Phase::Ready || game.phase == Phase::Round || game.phase == Phase::Hit;
   if (playing) {
@@ -230,6 +263,10 @@ void draw(uint32_t now) {
         drawButton(game.correctButton(), kColors[game.target]);  // zeigt den richtigen Taster
       }
       break;
+    case Phase::Initials:
+      drawButton(cfg::kNextLetterButton, kColors[kYellow]);
+      drawButton(cfg::kConfirmButton, kColors[kGreen]);
+      break;
     case Phase::Ready:
     case Phase::Hit:
       break;
@@ -247,13 +284,17 @@ void setup() {
   showFrame();
   load();
   delay(50);
-  Serial.printf("\nLED-Reaktionsspiel, Highscore %u, Taster-Zuordnung %u%u%u%u\n", saved.high,
+  Serial.printf("\nLED-Reaktionsspiel, Highscore %u, Initialen %s, Taster-Zuordnung %u%u%u%u\n", saved.high,
+                savedInitials.c[0] ? "vorhanden" : "fehlen",
                 saved.buttonMap[0], saved.buttonMap[1], saved.buttonMap[2], saved.buttonMap[3]);
   bool held = false;
   for (uint8_t pin : cfg::kButtonPins) held |= digitalRead(pin) == LOW;
   if (held) runSetup();
   game.allTimeHigh = saved.high;
+  game.initials[0] = savedInitials.c[0];
+  game.initials[1] = savedInitials.c[1];
   game.phaseStart = millis();
+  if (saved.high > 0 && !savedInitials.c[0]) game.askInitials(millis());  // Rekord ohne Initialen: nachfragen
 }
 
 void loop() {
@@ -270,7 +311,13 @@ void loop() {
                     unsigned(Game::roundMs(game.round)), game.correctButton() + 1);
     if (game.phase == Phase::Over) {
       Serial.printf("Ende, Punkte %u, Highscore %u\n", game.score, game.allTimeHigh);
-      if (game.newRecord) { saved.high = game.allTimeHigh; save(); }
+      if (game.newRecord) { saved.high = game.allTimeHigh; savedInitials = {{0, 0}, 0}; save(); }
+    }
+    if (lastPhase == Phase::Initials && game.initials[0]) {
+      savedInitials.c[0] = game.initials[0];
+      savedInitials.c[1] = game.initials[1];
+      save();
+      Serial.printf("Initialen %c%c gespeichert\n", game.initials[0], game.initials[1]);
     }
   }
   if (game.phase != lastPhase || now - lastFrame >= 20) {

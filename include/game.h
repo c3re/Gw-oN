@@ -5,7 +5,7 @@
 #include "layout.h"
 
 enum Color : uint8_t { kRed, kBlue, kYellow, kGreen };
-enum class Phase : uint8_t { Idle, Ready, Round, Hit, Over };
+enum class Phase : uint8_t { Idle, Ready, Round, Hit, Over, Initials };
 
 class Game {
  public:
@@ -18,6 +18,9 @@ class Game {
   uint8_t score = 0;
   uint8_t sessionHigh = 0;   // bester Wert seit dem Einschalten (rot)
   uint8_t allTimeHigh = 0;   // ewiger Highscore (grün)
+  char initials[2] = {0, 0}; // zum ewigen Highscore, 0 = noch keine
+  char entry[2] = {'A', 'A'};
+  uint8_t slot = 0;          // Stelle, die gerade eingegeben wird
   bool newRecord = false;
   bool won = false;
   uint32_t phaseStart = 0;
@@ -66,9 +69,34 @@ class Game {
         if (t >= cfg::kHitMs) nextRound(now, rng);
         break;
       case Phase::Over:
-        if (t >= cfg::kOverMs) enter(Phase::Idle, now);
+        if (t >= cfg::kOverMs) {
+          if (newRecord) askInitials(now); else enter(Phase::Idle, now);
+        }
+        break;
+      case Phase::Initials:
+        if (pressed == 1 << cfg::kNextLetterButton) {
+          entry[slot] = entry[slot] == 'Z' ? 'A' : entry[slot] + 1;
+          phaseStart = now;
+        } else if (pressed == 1 << cfg::kConfirmButton) {
+          phaseStart = now;
+          if (slot == 0) {
+            slot = 1;
+          } else {
+            initials[0] = entry[0];
+            initials[1] = entry[1];
+            enter(Phase::Idle, now);
+          }
+        } else if (t >= cfg::kInitialsTimeoutMs) {
+          enter(Phase::Idle, now);
+        }
         break;
     }
+  }
+
+  void askInitials(uint32_t now) {
+    entry[0] = entry[1] = 'A';
+    slot = 0;
+    enter(Phase::Initials, now);
   }
 
   uint8_t correctButton() const {
@@ -98,7 +126,11 @@ class Game {
   }
 
   void finish(uint32_t now) {
-    if (score > allTimeHigh) { allTimeHigh = score; newRecord = true; }
+    if (score > allTimeHigh) {
+      allTimeHigh = score;
+      newRecord = true;
+      initials[0] = initials[1] = 0;
+    }
     enter(Phase::Over, now);
   }
 };

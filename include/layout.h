@@ -33,6 +33,21 @@ constexpr uint8_t kDigits[10][kRows] = {
     {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
     {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
 
+constexpr uint8_t kLetters[26][kRows] = {
+    {2, 5, 7, 5, 5}, {6, 5, 6, 5, 6}, {3, 4, 4, 4, 3}, {6, 5, 5, 5, 6}, {7, 4, 6, 4, 7},  // A-E
+    {7, 4, 6, 4, 4}, {3, 4, 5, 5, 3}, {5, 5, 7, 5, 5}, {7, 2, 2, 2, 7}, {1, 1, 1, 5, 2},  // F-J
+    {5, 5, 6, 5, 5}, {4, 4, 4, 4, 7}, {5, 7, 7, 5, 5}, {6, 5, 5, 5, 5}, {2, 5, 5, 5, 2},  // K-O
+    {6, 5, 6, 4, 4}, {2, 5, 5, 7, 3}, {6, 5, 6, 5, 5}, {3, 4, 2, 1, 6}, {7, 2, 2, 2, 2},  // P-T
+    {5, 5, 5, 5, 7}, {5, 5, 5, 5, 2}, {5, 5, 7, 7, 5}, {5, 5, 2, 5, 5}, {5, 5, 2, 2, 2},  // U-Y
+    {7, 1, 2, 4, 7}};                                                                     // Z
+
+// Leuchtet dieser Punkt beim Zeichen c (A-Z, 0 = Strich, sonst leer)? col 0..2
+inline bool letterPixel(char c, uint8_t col, uint8_t row) {
+  if (c == 0) return row == 2;
+  if (c < 'A' || c > 'Z') return false;
+  return kLetters[c - 'A'][row] >> (2 - col) & 1;
+}
+
 // Leuchtet dieser Punkt bei der Zahl value (0..99)? Einstellige Zahlen ohne führende Null.
 inline bool numberPixel(uint8_t value, uint8_t col, uint8_t row) {
   if (value > 99) value = 99;

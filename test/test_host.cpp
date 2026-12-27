@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <set>
+#include <string>
 #include "../include/game.h"
 #define CHECK(c) do { if (!(c)) { printf("FEHLER %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -83,6 +84,40 @@ static void testEndings() {
   CHECK(w.phase == Phase::Over && w.won && w.score == 99 && w.allTimeHigh == 99);
 }
 
+static void testInitials() {
+  std::set<std::string> glyphs;
+  for (char c = 'A'; c <= 'Z'; ++c) {
+    std::string s;
+    for (int r = 0; r < 5; ++r) for (int k = 0; k < 3; ++k) s += layout::letterPixel(c, k, r) ? '#' : '.';
+    glyphs.insert(s);
+  }
+  CHECK(glyphs.size() == 26);  // alle Buchstaben unterscheidbar
+
+  const int next = 1 << cfg::kNextLetterButton, ok = 1 << cfg::kConfirmButton;
+  Game g; uint32_t now = 0;
+  auto lose = [&] { toRound(g, now); g.update(++now, 1 << ((g.correctButton() + 1) % 4), rnd); g.update(now += 2500, 0, rnd); };
+  play(g, now, 3); lose();
+  CHECK(g.phase == Phase::Initials && g.entry[0] == 'A' && g.slot == 0);
+  g.update(++now, 4, rnd); g.update(++now, next | ok, rnd);  // andere Taster zählen nicht
+  CHECK(g.entry[0] == 'A' && g.slot == 0);
+  for (int i = 0; i < 10; ++i) g.update(++now, next, rnd);
+  CHECK(g.entry[0] == 'K');
+  g.update(++now, ok, rnd); CHECK(g.slot == 1 && g.entry[1] == 'A' && g.phase == Phase::Initials);
+  for (int i = 0; i < 25; ++i) g.update(++now, next, rnd);
+  CHECK(g.entry[1] == 'Z');
+  g.update(++now, next, rnd); CHECK(g.entry[1] == 'A');      // nach Z wieder A
+  g.update(++now, next, rnd);
+  CHECK(g.initials[0] == 0);
+  g.update(++now, ok, rnd);
+  CHECK(g.phase == Phase::Idle && g.initials[0] == 'K' && g.initials[1] == 'B');
+  play(g, now, 3); lose();                                    // eingestellt, aber nicht überboten
+  CHECK(g.phase == Phase::Idle && g.initials[0] == 'K' && g.allTimeHigh == 3);
+  play(g, now, 4); lose();                                    // neuer Rekord: alte Initialen weg
+  CHECK(g.phase == Phase::Initials && g.initials[0] == 0 && g.entry[0] == 'A');
+  g.update(now += 59999, 0, rnd); CHECK(g.phase == Phase::Initials);
+  g.update(++now, 0, rnd); CHECK(g.phase == Phase::Idle && g.initials[0] == 0 && g.allTimeHigh == 4);
+}
+
 static void testClockWrap() {  // millis() läuft nach 49 Tagen über
   Game g; uint32_t now = 0; play(g, now, 4); toRound(g, now);
   g.phaseStart = 0xFFFFFF00u;
@@ -91,11 +126,16 @@ static void testClockWrap() {  // millis() läuft nach 49 Tagen über
 
 int main() {
   srand(1);
-  testLayout(); testRounds(); testTiming(); testEndings(); testClockWrap();
+  testLayout(); testRounds(); testTiming(); testEndings(); testInitials(); testClockWrap();
   puts("Highscore 42 / Punkte 7, von vorn:");
   for (int r = 0; r < 5; ++r) {
     for (int v : {42, 7}) { for (int c = 0; c < 6; ++c) { if (c == 3) putchar(' '); putchar(layout::numberPixel(v, c, r) ? '#' : '.'); } printf("    "); }
     puts("");
   }
+  for (int from = 0; from < 26; from += 13)
+    for (int r = 0; r < 6; ++r) {
+      for (int i = from; i < from + 13; ++i) { for (int c = 0; c < 3; ++c) putchar(r < 5 && layout::letterPixel('A' + i, c, r) ? '#' : ' '); printf("   "); }
+      puts("");
+    }
   puts("Alle Tests bestanden.");
 }
