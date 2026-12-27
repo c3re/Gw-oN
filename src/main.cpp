@@ -1,9 +1,9 @@
-#include <Adafruit_NeoPixel.h>
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <ESP8266HTTPUpdateServer.h>
 #include <ESP8266WebServer.h>
 #include <ESP8266WiFi.h>
+#include <NeoPixelBus.h>
 
 #include "config.h"
 #include "game.h"
@@ -18,7 +18,9 @@ struct Rgb { uint8_t r, g, b; };
 constexpr Rgb kOff{0, 0, 0}, kWhite{150, 150, 150};
 constexpr Rgb kColors[4] = {{255, 0, 0}, {0, 0, 255}, {255, 150, 0}, {0, 255, 0}};  // wie enum Color
 
-Adafruit_NeoPixel strip(layout::kTotal, cfg::kLedPin, NEO_RGB + NEO_KHZ800);
+// UART1 sendet ohne Interrupt-Sperre, damit WLAN und LEDs sich nicht stören. Fest an GPIO2 gebunden.
+static_assert(cfg::kLedPin == 2, "UART1 kann nur GPIO2 (D4)");
+NeoPixelBus<NeoRgbFeature, NeoEsp8266Uart1Ws2812xMethod> strip(layout::kTotal, cfg::kLedPin);
 Rgb frame[layout::kTotal];
 
 Rgb dim(Rgb c, uint8_t level) {
@@ -36,9 +38,9 @@ void showFrame() {
   if (sum * scale / 255 > budget) scale = budget * 255 / sum;
   for (uint8_t i = 0; i < layout::kTotal; ++i) {
     const uint8_t r = frame[i].r * scale / 255, g = frame[i].g * scale / 255, b = frame[i].b * scale / 255;
-    if (layout::isGrb(i)) strip.setPixelColor(i, g, r, b); else strip.setPixelColor(i, r, g, b);
+    strip.SetPixelColor(i, layout::isGrb(i) ? RgbColor(g, r, b) : RgbColor(r, g, b));
   }
-  strip.show();
+  strip.Show();
 }
 
 void drawNumber(uint8_t start, uint8_t value, Rgb c) {
@@ -279,7 +281,7 @@ void setup() {
   WiFi.mode(WIFI_OFF);
   WiFi.forceSleepBegin();
   for (uint8_t pin : cfg::kButtonPins) pinMode(pin, INPUT_PULLUP);
-  strip.begin();
+  strip.Begin();
   clearFrame();
   showFrame();
   load();
