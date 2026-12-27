@@ -8,6 +8,10 @@
 #include "config.h"
 #include "game.h"
 #include "layout.h"
+#if __has_include("secrets.h")
+#include "secrets.h"
+static_assert(sizeof(AP_PASSWORD) >= 13, "AP_PASSWORD braucht mindestens 12 Zeichen");
+#endif
 
 // ---------------------------------------------------------------- LEDs
 struct Rgb { uint8_t r, g, b; };
@@ -122,6 +126,7 @@ uint8_t waitPress(Poll poll) {
 uint8_t lowestBit(uint8_t m) { uint8_t i = 0; while (!(m >> i & 1)) ++i; return i; }
 
 // ---------------------------------------------------------------- Setup-Modus
+#ifdef AP_PASSWORD
 [[noreturn]] void runWifiUpdate() {
   clearFrame();
   drawRing(0, kColors[kBlue]);
@@ -130,15 +135,21 @@ uint8_t lowestBit(uint8_t m) { uint8_t i = 0; while (!(m >> i & 1)) ++i; return 
   WiFi.forceSleepWake();
   delay(1);
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(cfg::kApName, cfg::kApPassword);
+  WiFi.softAP(cfg::kApName, AP_PASSWORD);
   static ESP8266WebServer server(80);
   static ESP8266HTTPUpdateServer updater;
   updater.setup(&server, "/update");
   server.onNotFound([] { server.sendHeader("Location", "/update"); server.send(302); });
   server.begin();
   Serial.println(F("WLAN-Update: http://192.168.4.1/update"));
-  for (;;) { server.handleClient(); delay(1); }
+  const uint32_t start = millis();
+  for (;;) {
+    server.handleClient();
+    if (millis() - start >= cfg::kApTimeoutMs) ESP.restart();
+    delay(1);
+  }
 }
+#endif
 
 void runSetup() {
   Serial.println(F("Setup-Modus"));
@@ -166,12 +177,17 @@ void runSetup() {
   // 3. Auswahl: grün = fertig, blau = WLAN-Update, rot = Highscore löschen
   clearFrame();
   drawNumber(layout::kHighStart, saved.high, kColors[kGreen]);
-  drawButton(0, kColors[kGreen]); drawButton(1, kColors[kBlue]); drawButton(3, kColors[kRed]);
+  drawButton(0, kColors[kGreen]); drawButton(3, kColors[kRed]);
+#ifdef AP_PASSWORD
+  drawButton(1, kColors[kBlue]);
+#endif
   showFrame();
   for (;;) {
     const uint8_t b = lowestBit(waitPress(pollButtons));
     if (b == 0) return;
+#ifdef AP_PASSWORD
     if (b == 1) runWifiUpdate();
+#endif
     if (b == 3) { saved.high = 0; save(); return; }
   }
 }

@@ -17,8 +17,9 @@ Beim Einschalten einen Taster gedrückt halten.
 2. Viermal den jeweils weiß leuchtenden Taster drücken (lernt die Zuordnung an).
 3. Taster 1 grün = fertig, Taster 2 blau = WLAN-Update, Taster 4 rot = ewigen Highscore löschen.
 
-**WLAN-Update:** mit dem WLAN `LED-Spiel-Setup` verbinden (Kennwort in `include/config.h`), `http://192.168.4.1/update`
-öffnen und `.pio/build/d1_mini/firmware.bin` als Firmware hochladen.
+**WLAN-Update:** mit dem WLAN `LED-Spiel-Setup` verbinden (Kennwort in `include/secrets.h`), `http://192.168.4.1/update`
+öffnen und `.pio/build/d1_mini/firmware.bin` als Firmware hochladen. Nach 10 Minuten startet das Gerät neu ins Spiel.
+Ohne `include/secrets.h` (Vorlage: `secrets.example.h`) wird die Update-Funktion nicht eingebaut.
 
 ## LED-Kette
 | LED | Teil | Farbfolge | Verlauf |

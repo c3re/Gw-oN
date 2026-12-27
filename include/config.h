@@ -28,5 +28,6 @@ constexpr uint32_t kDebounceMs = 10;
 
 // --- WLAN-Update (nur im Setup-Modus aktiv) ---
 constexpr char kApName[] = "LED-Spiel-Setup";
-constexpr char kApPassword[] = "ledspiel";              // mindestens 8 Zeichen
+constexpr uint32_t kApTimeoutMs = 10UL * 60 * 1000;     // danach Neustart ins Spiel
+// Das Kennwort steht in include/secrets.h (nicht in Git, Vorlage: secrets.example.h).
 }  // namespace cfg
