@@ -1,4 +1,4 @@
-# LED-Reaktionsspiel
+# Gw/oN – Game without Name
 
 Reaktionsspiel mit 124 WS2812-LEDs und vier beleuchteten Tastern an einem Wemos D1 mini (ESP8266).
 
