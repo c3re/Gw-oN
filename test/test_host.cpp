@@ -1,0 +1,101 @@
+// Läuft am Rechner: ./test/run.sh
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+#include "../include/game.h"
+#define CHECK(c) do { if (!(c)) { printf("FEHLER %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
+
+static uint32_t rnd(uint32_t n) { return rand() % n; }
+
+static void toRound(Game& g, uint32_t& now) {
+  while (g.phase != Phase::Round) g.update(now += 10, g.phase == Phase::Idle ? 1 : 0, rnd);
+}
+static void play(Game& g, uint32_t& now, int hits) {
+  for (int i = 0; i < hits; ++i) { toRound(g, now); g.update(now += 1, 1 << g.correctButton(), rnd); }
+}
+
+static void testLayout() {
+  std::set<int> all;
+  for (int p = 0; p < 16; ++p) all.insert(layout::ring(p));
+  for (int s : {layout::kHighStart, layout::kScoreStart})
+    for (int c = 0; c < 6; ++c) for (int r = 0; r < 5; ++r) all.insert(layout::matrix(s, c, r));
+  for (int b = 0; b < 4; ++b) for (int l = 0; l < 12; ++l) all.insert(layout::button(b, l));
+  CHECK(all.size() == 124 && *all.begin() == 0 && *all.rbegin() == 123);
+  CHECK(layout::ring(5) == 0);    // Kettenanfang: 5 LEDs nach 12 Uhr
+  CHECK(layout::ring(4) == 1);    // dann gegen den Uhrzeigersinn
+  CHECK(layout::ring(0) == 5);
+  CHECK(layout::ring(6) == 15);
+  const int want[5][6] = {{4,5,14,15,24,25},{3,6,13,16,23,26},{2,7,12,17,22,27},{1,8,11,18,21,28},{0,9,10,19,20,29}};
+  for (int r = 0; r < 5; ++r) for (int c = 0; c < 6; ++c) {
+    CHECK(layout::matrix(16, c, r) == 16 + want[r][c]);
+    CHECK(layout::matrix(94, c, r) == 94 + want[r][c]);
+  }
+  CHECK(!layout::isGrb(45) && layout::isGrb(46) && layout::isGrb(93) && !layout::isGrb(94));
+}
+
+static void testRounds() {
+  std::set<int> targets; int repeats = 0, last = -1;
+  Game g; uint32_t now = 0;
+  for (int i = 0; i < 90; ++i) {
+    toRound(g, now);
+    std::set<int> c(g.buttons, g.buttons + 4);
+    CHECK(c.size() == 4 && *c.begin() == 0 && *c.rbegin() == 3);
+    CHECK(g.buttons[g.correctButton()] == g.target);
+    repeats += g.target == last; last = g.target; targets.insert(last);
+    g.update(++now, 1 << g.correctButton(), rnd);
+    CHECK(g.score == i + 1);
+  }
+  CHECK(targets.size() == 4 && repeats > 0);
+}
+
+static void testTiming() {
+  for (int r = 1; r <= 4; ++r) CHECK(Game::roundMs(r) == 0);
+  CHECK(Game::roundMs(5) == 4000);
+  for (int r = 6; r < 99; ++r) {
+    CHECK(Game::roundMs(r) <= Game::roundMs(r - 1));
+    CHECK(Game::roundMs(r) < Game::roundMs(r - 1) || Game::roundMs(r) == cfg::kMinRoundMs);
+  }
+  Game g; uint32_t now = 0;
+  play(g, now, 3); toRound(g, now);
+  CHECK(g.round == 4);
+  g.update(now += 3600000, 0, rnd);                       // Runde 4: eine Stunde warten ist erlaubt
+  CHECK(g.phase == Phase::Round && g.ringLit(now) == 16);
+  play(g, now, 1); toRound(g, now);
+  CHECK(g.round == 5);
+  const uint32_t s = g.phaseStart;
+  CHECK(g.ringLit(s) == 16 && g.ringLit(s + 250) == 15 && g.ringLit(s + 3999) == 1 && g.ringLit(s + 4000) == 0);
+  g.update(s + 3999, 0, rnd); CHECK(g.phase == Phase::Round);
+  g.update(s + 4000, 1 << g.correctButton(), rnd); CHECK(g.phase == Phase::Over && g.score == 4);
+}
+
+static void testEndings() {
+  Game g; uint32_t now = 0; g.allTimeHigh = 5;
+  play(g, now, 3); toRound(g, now);
+  g.update(++now, 1 << ((g.correctButton() + 1) % 4), rnd);  // falsche Taste
+  CHECK(g.phase == Phase::Over && g.score == 3 && g.sessionHigh == 3 && g.allTimeHigh == 5 && !g.newRecord);
+  g.update(++now, 1, rnd); CHECK(g.phase == Phase::Over);     // Eingaben am Spielende werden ignoriert
+  g.update(now += 2500, 0, rnd); CHECK(g.phase == Phase::Idle);
+  play(g, now, 6); toRound(g, now);
+  CHECK(g.sessionHigh == 6 && g.allTimeHigh == 5);
+  g.update(++now, 15, rnd);                                   // alle Tasten zugleich = falsch
+  CHECK(g.phase == Phase::Over && g.allTimeHigh == 6 && g.newRecord);
+  Game w; play(w, now, 99);
+  CHECK(w.phase == Phase::Over && w.won && w.score == 99 && w.allTimeHigh == 99);
+}
+
+static void testClockWrap() {  // millis() läuft nach 49 Tagen über
+  Game g; uint32_t now = 0; play(g, now, 4); toRound(g, now);
+  g.phaseStart = 0xFFFFFF00u;
+  CHECK(g.ringLit(0xFFFFFF00u + 250) == 15 && g.ringLit(3000) > 0);
+}
+
+int main() {
+  srand(1);
+  testLayout(); testRounds(); testTiming(); testEndings(); testClockWrap();
+  puts("Highscore 42 / Punkte 7, von vorn:");
+  for (int r = 0; r < 5; ++r) {
+    for (int v : {42, 7}) { for (int c = 0; c < 6; ++c) { if (c == 3) putchar(' '); putchar(layout::numberPixel(v, c, r) ? '#' : '.'); } printf("    "); }
+    puts("");
+  }
+  puts("Alle Tests bestanden.");
+}

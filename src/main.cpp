@@ -1,0 +1,267 @@
+#include <Adafruit_NeoPixel.h>
+#include <Arduino.h>
+#include <EEPROM.h>
+#include <ESP8266HTTPUpdateServer.h>
+#include <ESP8266WebServer.h>
+#include <ESP8266WiFi.h>
+
+#include "config.h"
+#include "game.h"
+#include "layout.h"
+
+// ---------------------------------------------------------------- LEDs
+struct Rgb { uint8_t r, g, b; };
+constexpr Rgb kOff{0, 0, 0}, kWhite{150, 150, 150};
+constexpr Rgb kColors[4] = {{255, 0, 0}, {0, 0, 255}, {255, 150, 0}, {0, 255, 0}};  // wie enum Color
+
+Adafruit_NeoPixel strip(layout::kTotal, cfg::kLedPin, NEO_RGB + NEO_KHZ800);
+Rgb frame[layout::kTotal];
+
+Rgb dim(Rgb c, uint8_t level) {
+  return {uint8_t(c.r * level / 255), uint8_t(c.g * level / 255), uint8_t(c.b * level / 255)};
+}
+
+void clearFrame() { for (auto& p : frame) p = kOff; }
+
+// Einzige Stelle, die auf die Kette schreibt: Helligkeit, Strombegrenzung, RGB/GRB.
+void showFrame() {
+  uint32_t sum = 0;
+  for (const auto& p : frame) sum += p.r + p.g + p.b;
+  const uint32_t budget = (cfg::kMaxMilliamps - cfg::kIdleMilliamps) * 255 / cfg::kChannelMilliamps;
+  uint32_t scale = cfg::kBrightness;
+  if (sum * scale / 255 > budget) scale = budget * 255 / sum;
+  for (uint8_t i = 0; i < layout::kTotal; ++i) {
+    const uint8_t r = frame[i].r * scale / 255, g = frame[i].g * scale / 255, b = frame[i].b * scale / 255;
+    if (layout::isGrb(i)) strip.setPixelColor(i, g, r, b); else strip.setPixelColor(i, r, g, b);
+  }
+  strip.show();
+}
+
+void drawNumber(uint8_t start, uint8_t value, Rgb c) {
+  for (uint8_t col = 0; col < layout::kCols; ++col)
+    for (uint8_t row = 0; row < layout::kRows; ++row)
+      frame[layout::matrix(start, col, row)] = layout::numberPixel(value, col, row) ? c : kOff;
+}
+
+void drawButton(uint8_t b, Rgb c) {
+  for (uint8_t i = 0; i < layout::kButtonLeds; ++i) frame[layout::button(b, i)] = c;
+}
+
+// Die ersten off Positionen ab 12 Uhr im Uhrzeigersinn bleiben dunkel.
+void drawRing(uint8_t off, Rgb c) {
+  for (uint8_t p = off; p < layout::kRingLeds; ++p) frame[layout::ring(p)] = c;
+}
+
+// ---------------------------------------------------------------- Speicher
+struct Saved {
+  uint32_t magic;
+  uint8_t high;
+  uint8_t buttonMap[4];  // Pin-Eintrag n gehört zu Leuchtring buttonMap[n]
+  uint8_t check;
+};
+constexpr uint32_t kMagic = 0x4C454431;
+Saved saved;
+
+uint8_t checksum(const Saved& s) {
+  uint8_t c = 0xA5 ^ s.high;
+  for (uint8_t m : s.buttonMap) c = c * 31 + m;
+  return c;
+}
+
+void save() {
+  saved.magic = kMagic;
+  saved.check = checksum(saved);
+  EEPROM.put(0, saved);
+  if (!EEPROM.commit()) Serial.println(F("Speichern fehlgeschlagen"));
+}
+
+void load() {
+  EEPROM.begin(sizeof(Saved));
+  EEPROM.get(0, saved);
+  uint8_t seen = 0;
+  for (uint8_t m : saved.buttonMap) if (m < 4) seen |= 1 << m;
+  if (saved.magic != kMagic || saved.check != checksum(saved) || seen != 15 || saved.high > cfg::kMaxScore)
+    saved = {kMagic, 0, {0, 1, 2, 3}, 0};
+}
+
+// ---------------------------------------------------------------- Taster
+bool stableDown[4], lastRaw[4];
+uint32_t rawSince[4];
+
+// Bitmaske neu gedrückter Taster, nach Pin-Eintrag sortiert
+uint8_t pollPins() {
+  uint8_t pressed = 0;
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < 4; ++i) {
+    const bool raw = digitalRead(cfg::kButtonPins[i]) == LOW;
+    if (raw != lastRaw[i]) { lastRaw[i] = raw; rawSince[i] = now; }
+    if (raw != stableDown[i] && now - rawSince[i] >= cfg::kDebounceMs) {
+      stableDown[i] = raw;
+      if (raw) pressed |= 1 << i;
+    }
+  }
+  return pressed;
+}
+
+// Bitmaske neu gedrückter Taster, nach Leuchtring sortiert
+uint8_t pollButtons() {
+  const uint8_t pins = pollPins();
+  uint8_t rings = 0;
+  for (uint8_t i = 0; i < 4; ++i) if (pins >> i & 1) rings |= 1 << saved.buttonMap[i];
+  return rings;
+}
+
+template <typename Poll>
+uint8_t waitPress(Poll poll) {
+  for (;;) {
+    if (const uint8_t p = poll()) return p;
+    delay(1);
+  }
+}
+
+uint8_t lowestBit(uint8_t m) { uint8_t i = 0; while (!(m >> i & 1)) ++i; return i; }
+
+// ---------------------------------------------------------------- Setup-Modus
+[[noreturn]] void runWifiUpdate() {
+  clearFrame();
+  drawRing(0, kColors[kBlue]);
+  showFrame();
+  WiFi.persistent(false);
+  WiFi.forceSleepWake();
+  delay(1);
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(cfg::kApName, cfg::kApPassword);
+  static ESP8266WebServer server(80);
+  static ESP8266HTTPUpdateServer updater;
+  updater.setup(&server, "/update");
+  server.onNotFound([] { server.sendHeader("Location", "/update"); server.send(302); });
+  server.begin();
+  Serial.println(F("WLAN-Update: http://192.168.4.1/update"));
+  for (;;) { server.handleClient(); delay(1); }
+}
+
+void runSetup() {
+  Serial.println(F("Setup-Modus"));
+  // 1. Lauflicht durch die ganze Kette, dann alle Farben
+  for (uint8_t i = 0; i < layout::kTotal; ++i) {
+    clearFrame(); frame[i] = kWhite; showFrame(); delay(30);
+  }
+  for (const Rgb& c : kColors) {
+    clearFrame();
+    drawRing(0, c); drawNumber(layout::kHighStart, 88, c); drawNumber(layout::kScoreStart, 88, c);
+    for (uint8_t b = 0; b < 4; ++b) drawButton(b, c);
+    showFrame(); delay(700);
+  }
+  // 2. Taster anlernen: den jeweils weiß leuchtenden drücken
+  while (pollPins(), stableDown[0] || stableDown[1] || stableDown[2] || stableDown[3]) delay(1);
+  uint8_t used = 0;
+  for (uint8_t ringNo = 0; ringNo < 4; ++ringNo) {
+    clearFrame(); drawButton(ringNo, kWhite); showFrame();
+    uint8_t pin;
+    do pin = lowestBit(waitPress(pollPins)); while (used >> pin & 1);
+    used |= 1 << pin;
+    saved.buttonMap[pin] = ringNo;
+  }
+  save();
+  // 3. Auswahl: grün = fertig, blau = WLAN-Update, rot = Highscore löschen
+  clearFrame();
+  drawNumber(layout::kHighStart, saved.high, kColors[kGreen]);
+  drawButton(0, kColors[kGreen]); drawButton(1, kColors[kBlue]); drawButton(3, kColors[kRed]);
+  showFrame();
+  for (;;) {
+    const uint8_t b = lowestBit(waitPress(pollButtons));
+    if (b == 0) return;
+    if (b == 1) runWifiUpdate();
+    if (b == 3) { saved.high = 0; save(); return; }
+  }
+}
+
+// ---------------------------------------------------------------- Spiel
+Game game;
+
+uint32_t rng(uint32_t bound) { return random(bound); }
+
+void draw(uint32_t now) {
+  const uint32_t t = now - game.phaseStart;
+  const bool blink = t / 200 % 2 == 0;
+  clearFrame();
+  drawNumber(layout::kScoreStart, game.score, kColors[kYellow]);
+
+  const bool playing = game.phase == Phase::Ready || game.phase == Phase::Round || game.phase == Phase::Hit;
+  if (playing) {
+    drawNumber(layout::kHighStart, game.sessionHigh, kColors[kRed]);
+  } else if (!(game.phase == Phase::Over && game.newRecord && !blink)) {  // neuer Rekord blinkt
+    drawNumber(layout::kHighStart, game.allTimeHigh, kColors[kGreen]);
+  }
+
+  switch (game.phase) {
+    case Phase::Idle: {  // Farben wandern um die Anzeige, Taster atmen
+      const uint8_t shift = t / 120 % layout::kRingLeds;
+      for (uint8_t p = 0; p < layout::kRingLeds; ++p)
+        frame[layout::ring(p + shift)] = dim(kColors[p / 4], 120);
+      const uint32_t w = t / 6 % 400;
+      const uint8_t level = 40 + (w < 200 ? w : 400 - w);
+      for (uint8_t b = 0; b < 4; ++b) drawButton(b, dim(kColors[b], level));
+      break;
+    }
+    case Phase::Round:
+      drawRing(layout::kRingLeds - game.ringLit(now), kColors[game.target]);
+      for (uint8_t b = 0; b < 4; ++b) drawButton(b, kColors[game.buttons[b]]);
+      break;
+    case Phase::Over:
+      if (blink) {
+        drawRing(0, kColors[game.won ? kGreen : kRed]);
+        drawButton(game.correctButton(), kColors[game.target]);  // zeigt den richtigen Taster
+      }
+      break;
+    case Phase::Ready:
+    case Phase::Hit:
+      break;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_OFF);
+  WiFi.forceSleepBegin();
+  for (uint8_t pin : cfg::kButtonPins) pinMode(pin, INPUT_PULLUP);
+  strip.begin();
+  clearFrame();
+  showFrame();
+  load();
+  delay(50);
+  Serial.printf("\nLED-Reaktionsspiel, Highscore %u, Taster-Zuordnung %u%u%u%u\n", saved.high,
+                saved.buttonMap[0], saved.buttonMap[1], saved.buttonMap[2], saved.buttonMap[3]);
+  bool held = false;
+  for (uint8_t pin : cfg::kButtonPins) held |= digitalRead(pin) == LOW;
+  if (held) runSetup();
+  game.allTimeHigh = saved.high;
+  game.phaseStart = millis();
+}
+
+void loop() {
+  static uint32_t lastFrame = 0;
+  static Phase lastPhase = Phase::Idle;
+  const uint8_t pressed = pollButtons();
+  const uint32_t now = millis();
+  if (pressed && game.phase == Phase::Idle) randomSeed(micros() ^ RANDOM_REG32);
+  game.update(now, pressed, rng);
+
+  if (game.phase != lastPhase) {
+    if (game.phase == Phase::Round)
+      Serial.printf("Runde %u, Zeit %u ms, richtig: Taster %u\n", game.round,
+                    unsigned(Game::roundMs(game.round)), game.correctButton() + 1);
+    if (game.phase == Phase::Over) {
+      Serial.printf("Ende, Punkte %u, Highscore %u\n", game.score, game.allTimeHigh);
+      if (game.newRecord) { saved.high = game.allTimeHigh; save(); }
+    }
+  }
+  if (game.phase != lastPhase || now - lastFrame >= 20) {
+    lastPhase = game.phase;
+    lastFrame = now;
+    draw(now);
+    showFrame();
+  }
+  delay(0);
+}

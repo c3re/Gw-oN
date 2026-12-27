@@ -1,0 +1,5 @@
+.pio/
+.vscode/
+.DS_Store
+test/run_tests
+docs/wled-backup/*.bin

@@ -1,0 +1,42 @@
+// Verlauf der LED-Kette (Indizes ab 0). Ohne Arduino-Abhängigkeit, damit am Rechner testbar.
+#pragma once
+#include <stdint.h>
+
+namespace layout {
+constexpr uint8_t kRingStart = 0, kRingLeds = 16;       // LED   1-16   RGB
+constexpr uint8_t kHighStart = 16, kMatrixLeds = 30;    // LED  17-46   RGB
+constexpr uint8_t kButtonStart = 46, kButtonLeds = 12;  // LED  47-94   GRB, 4 x 12
+constexpr uint8_t kScoreStart = 94;                     // LED  95-124  RGB
+constexpr uint8_t kTotal = 124;
+constexpr uint8_t kCols = 6, kRows = 5;
+
+// Die Kette beginnt 5 LEDs im Uhrzeigersinn nach 12 Uhr und läuft gegen den Uhrzeigersinn.
+constexpr uint8_t kRingFirstPos = 5;
+
+constexpr bool isGrb(uint8_t i) { return i >= kButtonStart && i < kScoreStart; }
+
+// pos: 0 = 12 Uhr, dann im Uhrzeigersinn bis 15
+constexpr uint8_t ring(uint8_t pos) {
+  return kRingStart + (kRingFirstPos + kRingLeds - pos % kRingLeds) % kRingLeds;
+}
+
+// Start unten links, dann spaltenweise hoch, runter, hoch ... (row 0 = oben)
+constexpr uint8_t matrix(uint8_t start, uint8_t col, uint8_t row) {
+  return start + col * kRows + (col % 2 == 0 ? kRows - 1 - row : row);
+}
+
+constexpr uint8_t button(uint8_t b, uint8_t led) { return kButtonStart + b * kButtonLeds + led; }
+
+// 3x5-Ziffern, je Zeile 3 Bit, links = höchstes Bit
+constexpr uint8_t kDigits[10][kRows] = {
+    {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
+    {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
+
+// Leuchtet dieser Punkt bei der Zahl value (0..99)? Einstellige Zahlen ohne führende Null.
+inline bool numberPixel(uint8_t value, uint8_t col, uint8_t row) {
+  if (value > 99) value = 99;
+  if (col < 3 && value < 10) return false;
+  const uint8_t digit = col < 3 ? value / 10 : value % 10;
+  return kDigits[digit][row] >> (2 - col % 3) & 1;
+}
+}  // namespace layout

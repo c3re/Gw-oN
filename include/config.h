@@ -1,0 +1,32 @@
+// Alle Stellschrauben an einer Stelle.
+#pragma once
+#include <stdint.h>
+
+namespace cfg {
+// --- Pins (GPIO-Nummern) ---
+constexpr uint8_t kLedPin = 2;                          // D4
+constexpr uint8_t kButtonPins[4] = {14, 4, 5, 12};      // D5, D2, D1, D6 -> Taster 1..4, gegen GND
+
+// --- Helligkeit und Strom ---
+constexpr uint8_t kBrightness = 60;                     // 0..255
+constexpr uint32_t kMaxMilliamps = 850;                 // Gesamtlimit, wie zuvor in WLED eingestellt
+constexpr uint32_t kIdleMilliamps = 80 + 124;           // Controller + ca. 1 mA Ruhestrom je LED
+constexpr uint32_t kChannelMilliamps = 20;              // je Farbkanal bei Vollaussteuerung
+
+// --- Spielregeln ---
+constexpr uint16_t kUntimedRounds = 4;                  // Runden ohne Zeitlimit
+constexpr uint32_t kFirstTimedMs = 4000;                // Dauer von Runde 5
+constexpr uint32_t kSpeedPercent = 95;                  // jede Runde 5 % kürzer
+constexpr uint32_t kMinRoundMs = 800;
+constexpr uint8_t kMaxScore = 99;
+
+// --- Abläufe ---
+constexpr uint32_t kReadyMs = 800;                      // Pause zwischen Start und Runde 1
+constexpr uint32_t kHitMs = 150;                        // kurze Dunkelphase nach einem Treffer
+constexpr uint32_t kOverMs = 2500;                      // Anzeige des Spielendes
+constexpr uint32_t kDebounceMs = 10;
+
+// --- WLAN-Update (nur im Setup-Modus aktiv) ---
+constexpr char kApName[] = "LED-Spiel-Setup";
+constexpr char kApPassword[] = "ledspiel";              // mindestens 8 Zeichen
+}  // namespace cfg
