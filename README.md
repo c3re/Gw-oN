@@ -44,12 +44,27 @@ Die Verbindung ist unverschlüsselt (HTTP, MQTT ohne TLS), also nur im eigenen N
 | `gwon/state` | ja | `phase`, `round`, `score`, `session_high`, `highscore`, `initials` |
 | `gwon/game` | nein | nach jedem Spiel: `score`, `reason` (`wrong`, `timeout`, `won`), `avg_reaction_ms`, `duration_s`, `new_record`, `ended_at` |
 | `gwon/stats` | ja | Gesamtstatistik, `reaction_by_button` von links nach rechts |
+| `gwon/trial` | ja | Farbtest, wie `trial` in `/api/status` |
 
 **Farbtest:** Nach einer Änderung der Farben (`kPalette` und `kPaletteId` in `include/config.h`) vergleicht die Weboberfläche
 Reaktionszeiten und Fehler je Farbe mit der vorherigen Palette. `trial` in `/api/status` enthält auch, welche Farbe
 stattdessen gedrückt wurde.
 
 `GET /api/status` liefert dieselben Daten als JSON. Reaktionszeiten über 10 s zählen nicht in den Schnitt.
+
+## Matrix-Bot
+Raum `#gw-on:matrix.c3re.de` (öffentlich, unverschlüsselt, Verlauf für alle lesbar), Konto `@gw-on-bot:matrix.c3re.de`.
+Befehle: `!hilfe`, `!highscore`, `!statistik`, `!heute`, `!letzte`, `!live`, `!farbtest`. Der Bot liest nur und kann am Spiel nichts ändern.
+
+Von selbst meldet er: neuen Highscore (mit Initialen, sobald sie eingegeben sind), Tagesbestwert ab 20 Punkten, kompletten
+Durchlauf mit 99 Punkten samt schnellstem Durchlauf und das Ende des Farbtests. Höchstens 12 Meldungen pro Stunde.
+
+Weg der Daten: Spiel → MQTT `mqtt.c3re.de`, Topic `gwon/#` → Bot auf `wau04` → Matrix.
+- **Bot:** `/opt/docker/gwon-bot` (Inhalt von `bot/`), Token in `.env` (nur root), Verlauf in `data/bot.json`. MQTT anonym, darf dort nur lesen.
+  Neue Fassung: `gwon_bot.py` dorthin kopieren, dann `sudo docker compose up -d --build`. Meldungen: `sudo docker compose logs`.
+- **Broker:** Benutzer `gwon` darf nur `gwon/#` schreiben. Kennwort nur im Gerät. Stand davor: `mosquitto_*.txt_vor-gwon-2026-12-28` in
+  `/opt/docker/mosquitto/data/config`. Nach Änderungen `sudo docker kill -s HUP mosquitto-mosquitto-1`.
+- **Test:** `python3 bot/test_bot.py`
 
 ## LED-Kette
 | LED | Teil | Farbfolge | Verlauf |

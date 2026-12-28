@@ -181,6 +181,9 @@ void publishStats() {
   JsonDocument d;
   fillStats(d.to<JsonObject>());
   publish("/stats", true, d);
+  d.clear();
+  fillTrial(d.to<JsonObject>());
+  publish("/trial", true, d);
 }
 
 // ------------------------------------------------------------ Web
@@ -435,7 +438,9 @@ void runRequests() {
     uploadOwner = nullptr;
     if (Update.isRunning()) Update.end();
     Serial.println(F("Update abgebrochen, keine Daten mehr"));
-    r->abort();
+    // Nicht abort(): das löscht den Client sofort und greift danach noch auf ihn zu.
+    // close() trennt erst beim nächsten Poll, danach räumt die Bibliothek die Anfrage selbst auf.
+    r->client()->close();
   }
   if (restartRequested && !restartAt) restartAt = millis() + 1000;  // Antwort noch ausliefern
   if (restartAt && int32_t(millis() - restartAt) >= 0) ESP.restart();

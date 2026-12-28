@@ -1,0 +1,20 @@
+services:
+  bot:
+    build: .
+    restart: always
+    env_file: .env          # MATRIX_TOKEN, nur für root lesbar, nie ins Repository
+    environment:
+      TZ: "Europe/Berlin"
+      MATRIX_SERVER: "https://matrix.c3re.de"
+      MATRIX_ROOM: "!WxmHKTFncUT1Q27Qr6tOEYUXsMOxoVVWwUzKGaK4pgg"
+      MQTT_SERVER: "mqtt.c3re.de"
+      MQTT_TOPIC: "gwon"
+    volumes:
+      - ./data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "3" }

@@ -4,3 +4,6 @@
 test/run_tests
 docs/wled-backup/*.bin
 include/secrets.h
+bot/.env
+bot/data/
+__pycache__/
