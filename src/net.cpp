@@ -23,6 +23,7 @@
 static_assert(sizeof(AP_PASSWORD) >= 13, "AP_PASSWORD braucht mindestens 12 Zeichen");
 
 Stats stats;
+Trial trial;
 
 namespace net {
 namespace {
@@ -64,6 +65,24 @@ void saveStats() {
   stats.check = stats.checksum();
   if (!writeFile("/stats.bin", reinterpret_cast<const uint8_t*>(&stats), Stats::storedSize()))
     Serial.println(F("Statistik nicht gespeichert"));
+}
+
+void saveTrial() {
+  trial.check = trial.checksum();
+  if (!writeFile("/trial.bin", reinterpret_cast<const uint8_t*>(&trial), sizeof(trial)))
+    Serial.println(F("Farbtest nicht gespeichert"));
+}
+
+// Nach loadStats(): Beim ersten Mal liefert die Gesamtstatistik die Vergleichswerte.
+void loadTrial() {
+  File f = LittleFS.open("/trial.bin", "r");
+  if (f) {
+    if (f.read(reinterpret_cast<uint8_t*>(&trial), sizeof(trial)) != int(sizeof(trial))) trial = Trial{};
+    f.close();
+  }
+  if (trial.valid() && trial.palette == cfg::kPaletteId) return;
+  trial.start(cfg::kPaletteId, stats);
+  saveTrial();
 }
 
 void loadStats() {
@@ -127,6 +146,26 @@ void fillStats(JsonObject o) {
   for (uint8_t i = 0; i < 4; ++i) o["reaction_by_color"][kColorNames[i]] = stats.byColor[i].avg();
   // von links nach rechts, die Kette läuft von rechts nach links
   for (int8_t i = 3; i >= 0; --i) o["reaction_by_button"].add(stats.byButton[i].avg());
+}
+
+void fillTrial(JsonObject o) {
+  o["palette"] = trial.palette;
+  o["games"] = trial.games;
+  o["goal"] = cfg::kTrialGames;
+  o["games_before"] = trial.gamesBefore;
+  for (uint8_t i = 0; i < 4; ++i) {
+    const Trial::PerColor& c = trial.color[i];
+    JsonObject j = o["colors"][kColorNames[i]].to<JsonObject>();
+    const double n = c.hits.count, mean = n ? c.hits.ms / n : 0;
+    j["hits"] = c.hits.count;
+    j["avg_ms"] = c.hits.avg();
+    j["sd_ms"] = n > 1 ? int(sqrt(max(0.0, (double(c.squares) - n * mean * mean) / (n - 1)))) : 0;
+    j["hits_before"] = trial.before[i].count;
+    j["avg_ms_before"] = trial.before[i].avg();
+    j["timeouts"] = c.timeouts;
+    j["wrong"] = c.wrong();
+    for (uint8_t k = 0; k < 4; ++k) if (c.pressed[k]) j["pressed"][kColorNames[k]] = c.pressed[k];
+  }
 }
 
 void publish(const char* sub, bool retain, const JsonDocument& d) {
@@ -237,6 +276,7 @@ void onStatus(AsyncWebServerRequest* r) {
   JsonDocument d;
   fillState(d["state"].to<JsonObject>());
   fillStats(d["stats"].to<JsonObject>());
+  fillTrial(d["trial"].to<JsonObject>());
   JsonArray recent = d["recent"].to<JsonArray>();
   for (uint8_t i = 0; i < stats.recentSize(); ++i) fillRecord(recent.add<JsonObject>(), stats.recentAt(i));
   JsonObject sys = d["system"].to<JsonObject>();
@@ -380,6 +420,9 @@ void runRequests() {
     resetStatsRequested = false;
     stats.reset();
     saveStats();
+    trial = Trial{};
+    trial.start(cfg::kPaletteId, stats);
+    saveTrial();
     publishStats();
   }
   if (restartRequested && !restartAt) restartAt = millis() + 1000;  // Antwort noch ausliefern
@@ -406,6 +449,7 @@ void begin() {
   if (!LittleFS.begin()) Serial.println(F("Dateisystem fehlt"));  // formatiert bei Bedarf selbst
   loadSettings();
   loadStats();
+  loadTrial();
   Serial.printf("Spiele %u, frei fuer Update %u, Heap %u\n", stats.games, ESP.getFreeSketchSpace(), ESP.getFreeHeap());
 }
 
@@ -489,7 +533,9 @@ void publishState() {
 void gameEnded(uint32_t seconds) {
   const time_t t = time(nullptr);
   const GameRecord& r = stats.end(game.score, game.endReason, seconds, t > 1700000000 ? uint32_t(t) : 0);
+  trial.end(game.target, game.endReason, game.wrongColor);
   saveStats();
+  saveTrial();
   JsonDocument d;
   fillRecord(d.to<JsonObject>(), r);
   d["duration_s"] = seconds;

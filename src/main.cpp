@@ -11,7 +11,8 @@
 // ---------------------------------------------------------------- LEDs
 struct Rgb { uint8_t r, g, b; };
 constexpr Rgb kOff{0, 0, 0}, kWhite{150, 150, 150};
-constexpr Rgb kColors[4] = {{255, 0, 0}, {0, 0, 255}, {255, 150, 0}, {0, 255, 0}};  // wie enum Color
+constexpr Rgb paletteColor(uint8_t i) { return {cfg::kPalette[i][0], cfg::kPalette[i][1], cfg::kPalette[i][2]}; }
+constexpr Rgb kColors[4] = {paletteColor(0), paletteColor(1), paletteColor(2), paletteColor(3)};
 
 // UART1 sendet ohne Interrupt-Sperre, damit WLAN und LEDs sich nicht stören. Fest an GPIO2 gebunden.
 static_assert(cfg::kLedPin == 2, "UART1 kann nur GPIO2 (D4)");
@@ -302,7 +303,10 @@ void loop() {
   }
   const uint8_t scoreBefore = game.score;
   game.update(now, pressed, rng);
-  if (game.score > scoreBefore) stats.hit(game.target, game.correctButton(), game.lastReaction);
+  if (game.score > scoreBefore) {
+    stats.hit(game.target, game.correctButton(), game.lastReaction);
+    trial.hit(game.target, game.lastReaction);
+  }
 
   if (game.phase != lastPhase) {
     if (game.phase == Phase::Ready) gameStart = now;

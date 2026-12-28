@@ -13,6 +13,13 @@ constexpr uint32_t kMaxMilliamps = 850;                 // Gesamtlimit, wie zuvo
 constexpr uint32_t kIdleMilliamps = 170 + 124;          // Controller + ca. 1 mA Ruhestrom je LED
 constexpr uint32_t kChannelMilliamps = 20;              // je Farbkanal bei Vollaussteuerung
 
+// --- Farben: Rot, Blau, Gelb, Grün (Reihenfolge wie enum Color) ---
+// Bei jeder Änderung kPaletteId erhöhen, dann beginnt der Farbtest neu und die alten Werte dienen als Vergleich.
+// 1: Grün {0, 255, 0}   2: Grün dunkler und mit Blauanteil, besser von Gelb zu unterscheiden
+constexpr uint32_t kPaletteId = 2;
+constexpr uint8_t kPalette[4][3] = {{255, 0, 0}, {0, 0, 255}, {255, 150, 0}, {0, 170, 60}};
+constexpr uint32_t kTrialGames = 50;
+
 // --- Spielregeln ---
 constexpr uint16_t kUntimedRounds = 4;                  // Runden ohne Zeitlimit
 constexpr uint32_t kFirstTimedMs = 4000;                // Dauer von Runde 5

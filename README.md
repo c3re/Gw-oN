@@ -45,6 +45,10 @@ Die Verbindung ist unverschlüsselt (HTTP, MQTT ohne TLS), also nur im eigenen N
 | `gwon/game` | nein | nach jedem Spiel: `score`, `reason` (`wrong`, `timeout`, `won`), `avg_reaction_ms`, `duration_s`, `new_record`, `ended_at` |
 | `gwon/stats` | ja | Gesamtstatistik, `reaction_by_button` von links nach rechts |
 
+**Farbtest:** Nach einer Änderung der Farben (`kPalette` und `kPaletteId` in `include/config.h`) vergleicht die Weboberfläche
+Reaktionszeiten und Fehler je Farbe mit der vorherigen Palette. `trial` in `/api/status` enthält auch, welche Farbe
+stattdessen gedrückt wurde.
+
 `GET /api/status` liefert dieselben Daten als JSON. Reaktionszeiten über 10 s zählen nicht in den Schnitt.
 
 ## LED-Kette

@@ -5,6 +5,7 @@
 #include <string>
 #include "../include/game.h"
 #include "../include/stats.h"
+#include "../include/trial.h"
 #define CHECK(c) do { if (!(c)) { printf("FEHLER %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
 static uint32_t rnd(uint32_t n) { return rand() % n; }
@@ -143,6 +144,25 @@ static void testStats() {
   ++s.points; CHECK(!s.valid());
 }
 
+static void testTrial() {
+  Game g; uint32_t now = 0; toRound(g, now);
+  const int other = (g.correctButton() + 1) % 4;
+  g.update(++now, 1 << other, rnd); CHECK(g.wrongColor == g.buttons[other] && g.wrongColor != g.target);
+  Game m; now = 0; toRound(m, now); m.update(++now, 15, rnd); CHECK(m.wrongColor == 255);
+
+  Stats s; s.reset(); s.hit(kGreen, 0, 700); s.hit(kGreen, 0, 800); s.games = 30;
+  Trial t{}; CHECK(!t.valid());
+  t.start(2, s);
+  CHECK(t.gamesBefore == 30 && t.before[kGreen].avg() == 750 && t.games == 0 && t.palette == 2);
+  t.hit(kGreen, 600); t.hit(kGreen, 60000);
+  t.end(kGreen, EndReason::Wrong, kYellow); t.end(kGreen, EndReason::Wrong, 255); t.end(kRed, EndReason::Timeout, kBlue);
+  CHECK(t.games == 3 && t.color[kGreen].hits.count == 1 && t.color[kGreen].pressed[kYellow] == 1);
+  CHECK(t.color[kGreen].wrong() == 1 && t.color[kRed].timeouts == 1 && t.color[kRed].wrong() == 0);
+  t.check = t.checksum(); CHECK(t.valid());
+  t.start(3, s);  // nächste Palette vergleicht mit dem letzten Test, nicht mit der Gesamtstatistik
+  CHECK(t.before[kGreen].avg() == 600 && t.gamesBefore == 3 && t.color[kGreen].hits.count == 0);
+}
+
 static void testClockWrap() {  // millis() läuft nach 49 Tagen über
   Game g; uint32_t now = 0; play(g, now, 4); toRound(g, now);
   g.phaseStart = 0xFFFFFF00u;
@@ -151,7 +171,7 @@ static void testClockWrap() {  // millis() läuft nach 49 Tagen über
 
 int main() {
   srand(1);
-  testLayout(); testRounds(); testTiming(); testEndings(); testInitials(); testStats(); testClockWrap();
+  testLayout(); testRounds(); testTiming(); testEndings(); testInitials(); testStats(); testTrial(); testClockWrap();
   puts("Highscore 42 / Punkte 7, von vorn:");
   for (int r = 0; r < 5; ++r) {
     for (int v : {42, 7}) { for (int c = 0; c < 6; ++c) { if (c == 3) putchar(' '); putchar(layout::numberPixel(v, c, r) ? '#' : '.'); } printf("    "); }

@@ -23,6 +23,7 @@ button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--act);outline-o
 <div>Highscore <span id="ini"></span><b id="high">–</b><span class="dim" id="sess"></span></div></div>
 <h2>Statistik</h2><table><tbody id="sum"></tbody></table>
 <h2>Mittlere Reaktionszeit</h2><table><tbody id="react"></tbody></table>
+<h2>Farbtest <span class="dim" id="tn"></span></h2><table><thead><tr><th>Farbe</th><th>vorher</th><th>jetzt</th><th>falsch</th><th>zu spät</th></tr></thead><tbody id="trial"></tbody></table>
 <h2>Letzte Spiele</h2><table><thead><tr><th>Zeit</th><th>Punkte</th><th>Reaktion</th><th>Ende</th></tr></thead><tbody id="recent"></tbody></table>
 <details id="cfg"><summary>Einstellungen</summary>
 <p class="dim" id="login">Anmeldung: Benutzer „admin“ mit dem Geräte-Kennwort.</p>
@@ -49,6 +50,8 @@ $('high').textContent=s.highscore;$('ini').textContent=s.initials;$('sess').text
 rows($('sum'),[['Spiele',t.games],['Punkte im Schnitt',t.avg_score.toLocaleString('de')],['Spielzeit',dur(t.play_seconds)],['Falscher Taster',t.ended.wrong],['Zeit abgelaufen',t.ended.timeout],['Gewonnen',t.ended.won]]);
 const c=t.reaction_by_color,b=t.reaction_by_button;
 rows($('react'),[['Gesamt',ms(t.avg_reaction_ms)],['Rot',ms(c.red)],['Blau',ms(c.blue)],['Gelb',ms(c.yellow)],['Grün',ms(c.green)],['Taster ganz links',ms(b[0])],['Taster Mitte links',ms(b[1])],['Taster Mitte rechts',ms(b[2])],['Taster ganz rechts',ms(b[3])]]);
+const q=d.trial;$('tn').textContent=q.games+' von '+q.goal+' Spielen';
+rows($('trial'),[['Rot','red'],['Blau','blue'],['Gelb','yellow'],['Grün','green']].map(([l,k])=>{const x=q.colors[k];return[l,ms(x.avg_ms_before),ms(x.avg_ms),x.wrong,x.timeouts]}));
 rows($('recent'),d.recent.length?d.recent.map(g=>[g.ended_at?new Date(g.ended_at*1e3).toLocaleString('de',{dateStyle:'short',timeStyle:'short'}):'ohne Uhrzeit',g.score,ms(g.avg_reaction_ms),R[g.reason]]):[['Noch keine Spiele','','','']]);
 $('login').hidden=y.setup;if(y.setup&&!$('cfg').dataset.o){$('cfg').dataset.o=1;$('cfg').open=true}
 $('sys').textContent=(y.setup?'Einrichtungsmodus':'WLAN '+y.wifi_dbm+' dBm')+' · MQTT '+({off:'aus',connected:'verbunden',disconnected:'getrennt'})[y.mqtt]+' · läuft seit '+dur(y.uptime)+' · '+Math.round(y.free_heap/1024)+' KB frei · Version '+y.build;

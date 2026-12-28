@@ -25,6 +25,7 @@ class Game {
   bool newRecord = false;
   bool won = false;
   EndReason endReason = EndReason::Wrong;
+  uint8_t wrongColor = 255;   // gedrückte Farbe bei falschem Taster, 255 = mehrere zugleich
   uint32_t lastReaction = 0;  // ms des letzten Treffers
   uint32_t phaseStart = 0;
 
@@ -65,7 +66,11 @@ class Game {
           finish(now, EndReason::Timeout);
         } else if (pressed) {
           // Werden mehrere Taster zugleich gedrückt, zählt das als falsch.
-          if (pressed == 1 << correctButton()) hit(now); else finish(now, EndReason::Wrong);
+          if (pressed == 1 << correctButton()) hit(now); else {
+            wrongColor = 255;
+            for (uint8_t i = 0; i < 4; ++i) if (pressed == 1 << i) wrongColor = buttons[i];
+            finish(now, EndReason::Wrong);
+          }
         }
         break;
       case Phase::Hit:

@@ -2,9 +2,11 @@
 #pragma once
 #include "game.h"
 #include "stats.h"
+#include "trial.h"
 
 extern Game game;    // main.cpp
 extern Stats stats;  // net.cpp
+extern Trial trial;  // net.cpp
 
 namespace net {
 void begin();                       // Dateisystem, Einstellungen, Statistik
