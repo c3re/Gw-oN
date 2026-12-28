@@ -363,11 +363,19 @@ def main():
         with bot.lock:
             if not bot.changed:
                 return
+            with open(path + ".neu", "w") as f:
+                json.dump(bot.data, f, ensure_ascii=False)
+            os.replace(path + ".neu", path)
             bot.changed = False
-            text = json.dumps(bot.data, ensure_ascii=False)
-        with open(path + ".neu", "w") as f:
-            f.write(text)
-        os.replace(path + ".neu", path)
+
+    def on_message(_c, _u, m):
+        sub = m.topic[len(topic):]
+        bot.on_mqtt(sub, m.payload, m.retain)
+        if sub == "game":  # sofort sichern, alles andere nach dem nächsten Matrix-Abruf
+            try:
+                save()
+            except OSError as e:
+                print(f"Speichern fehlgeschlagen: {e}", flush=True)
 
     def on_connect(client, _u, _f, code, _p):
         print(f"MQTT: {code}", flush=True)
@@ -375,7 +383,7 @@ def main():
 
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)  # anonym: darf auf dem Broker nur lesen
     client.on_connect = on_connect
-    client.on_message = lambda _c, _u, m: bot.on_mqtt(m.topic[len(topic):], m.payload, m.retain)
+    client.on_message = on_message
     client.reconnect_delay_set(2, 120)
     client.connect_async(env["MQTT_SERVER"], int(env.get("MQTT_PORT", "1883")), 30)
     client.loop_start()

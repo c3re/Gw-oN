@@ -2,6 +2,7 @@ services:
   bot:
     build: .
     restart: always
+    init: true              # beendet den Bot sofort statt nach 10 s
     env_file: .env          # MATRIX_TOKEN, nur für root lesbar, nie ins Repository
     environment:
       TZ: "Europe/Berlin"
