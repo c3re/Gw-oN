@@ -52,6 +52,8 @@ uint32_t loopMax = 0, loopMaxPrevious = 0;  // längste Lücke zwischen zwei Dur
 AsyncWebServerRequest* uploadOwner = nullptr;
 bool uploadOk = false;
 size_t uploadDone = 0, uploadTotal = 1;
+uint32_t uploadLast = 0;
+constexpr uint32_t kUploadStallMs = 20000;
 
 // ------------------------------------------------------------ Dateien
 bool writeFile(const char* path, const uint8_t* data, size_t len) {
@@ -336,6 +338,7 @@ void onUpload(AsyncWebServerRequest* r, const String&, size_t index, uint8_t* da
     uploadOwner = r;
     uploadOk = false;
     uploadDone = 0;
+    uploadLast = millis();
     uploadTotal = r->contentLength() ? r->contentLength() : 1;
     r->onDisconnect([r] {
       if (uploadOwner != r) return;
@@ -348,6 +351,7 @@ void onUpload(AsyncWebServerRequest* r, const String&, size_t index, uint8_t* da
   if (uploadOwner != r || Update.hasError()) return;
   if (Update.write(data, len) != len) return;
   uploadDone = index + len;
+  uploadLast = millis();
   if (final) uploadOk = Update.end(true);
 }
 
@@ -424,6 +428,14 @@ void runRequests() {
     trial.start(cfg::kPaletteId, stats);
     saveTrial();
     publishStats();
+  }
+  // Funkabbruch mitten im Update: aufgeben, damit das Spiel nicht stehen bleibt. Die alte Firmware bleibt aktiv.
+  if (uploadOwner && !restartRequested && millis() - uploadLast > kUploadStallMs) {
+    AsyncWebServerRequest* r = uploadOwner;
+    uploadOwner = nullptr;
+    if (Update.isRunning()) Update.end();
+    Serial.println(F("Update abgebrochen, keine Daten mehr"));
+    r->abort();
   }
   if (restartRequested && !restartAt) restartAt = millis() + 1000;  // Antwort noch ausliefern
   if (restartAt && int32_t(millis() - restartAt) >= 0) ESP.restart();
